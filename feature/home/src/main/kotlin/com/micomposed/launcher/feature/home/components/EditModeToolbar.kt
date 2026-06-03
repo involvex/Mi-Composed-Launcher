@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
@@ -24,10 +25,12 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun EditModeToolbar(
     hasSelection: Boolean,
+    canCustomizeIcon: Boolean,
     onOpenSettings: () -> Unit,
     onDone: () -> Unit,
     onAddWidget: () -> Unit,
     onRemove: () -> Unit,
+    onCustomizeIcon: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -53,6 +56,15 @@ fun EditModeToolbar(
                     },
                 )
                 if (hasSelection) {
+                    if (canCustomizeIcon) {
+                        AssistChip(
+                            onClick = onCustomizeIcon,
+                            label = { Text("Icon") },
+                            leadingIcon = {
+                                Icon(Icons.Default.Edit, contentDescription = null)
+                            },
+                        )
+                    }
                     AssistChip(
                         onClick = onRemove,
                         label = { Text("Remove") },

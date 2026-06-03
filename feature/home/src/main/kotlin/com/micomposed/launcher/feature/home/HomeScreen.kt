@@ -49,11 +49,12 @@ fun HomeScreen(
     onToggleEditMode: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectItem: (Long) -> Unit,
-    onMoveItemToCell: (Int, Int) -> Unit,
-    onDragItemToCell: (Long, Int, Int) -> Unit,
+    onDropAtCell: (Long, Int, Int) -> Unit,
     onExitEditMode: () -> Unit,
     onAddWidget: () -> Unit,
     onRemoveSelected: () -> Unit,
+    onCustomizeSelectedIcon: () -> Unit,
+    canCustomizeSelectedIcon: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val pages = state.pages.ifEmpty { listOf(WorkspacePage(0, emptyList())) }
@@ -82,10 +83,12 @@ fun HomeScreen(
             if (state.isEditMode) {
                 EditModeToolbar(
                     hasSelection = selectedItemId != null,
+                    canCustomizeIcon = canCustomizeSelectedIcon,
                     onOpenSettings = onOpenSettings,
                     onDone = onExitEditMode,
                     onAddWidget = onAddWidget,
                     onRemove = onRemoveSelected,
+                    onCustomizeIcon = onCustomizeSelectedIcon,
                 )
             }
 
@@ -131,8 +134,7 @@ fun HomeScreen(
                         onFolderClick = onFolderClick,
                         onToggleEditMode = onToggleEditMode,
                         onSelectItem = onSelectItem,
-                        onMoveToCell = onMoveItemToCell,
-                        onDragItemToCell = onDragItemToCell,
+                        onDropAtCell = onDropAtCell,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -179,7 +181,7 @@ fun HomeScreen(
             Text(
                 text =
                     if (selectedItemId != null) {
-                        "Drag icons to move · tap a cell as fallback"
+                        "Drag to move · drop on another app to create a folder"
                     } else {
                         "Long-press empty space to exit · drag icons to rearrange"
                     },

@@ -138,6 +138,59 @@ class WorkspaceRepository
             dao.moveItem(itemId, pageIndex, cellX, cellY)
         }
 
+        suspend fun dropItemAtCell(
+            draggedItemId: Long,
+            pageIndex: Int,
+            cellX: Int,
+            cellY: Int,
+        ): Boolean {
+            val dragged = dao.getItemById(draggedItemId) ?: return false
+            if (dragged.isDock) return false
+            val occupant = dao.getItemAtCell(pageIndex, cellX, cellY)
+            if (occupant == null || occupant.id == draggedItemId) {
+                moveItemToCell(draggedItemId, pageIndex, cellX, cellY)
+                return true
+            }
+            return mergeItemsByDrop(draggedItemId, occupant.id, pageIndex)
+        }
+
+        suspend fun mergeItemsByDrop(
+            draggedItemId: Long,
+            targetItemId: Long,
+            pageIndex: Int,
+        ): Boolean {
+            val dragged = dao.getItemById(draggedItemId) ?: return false
+            val target = dao.getItemById(targetItemId) ?: return false
+            if (dragged.id == target.id || dragged.isDock || target.isDock) return false
+            if (dragged.pageIndex != pageIndex || target.pageIndex != pageIndex) return false
+
+            return when {
+                dragged.itemType == TYPE_APP && target.itemType == TYPE_APP -> {
+                    val first = AppKey(target.packageName!!, target.activityClassName!!)
+                    val second = AppKey(dragged.packageName!!, dragged.activityClassName!!)
+                    dao.deleteItem(dragged.id)
+                    dao.deleteItem(target.id)
+                    createFolder(pageIndex, target.cellX, target.cellY, "Folder", listOf(first, second))
+                    true
+                }
+                dragged.itemType == TYPE_APP && target.itemType == TYPE_FOLDER -> {
+                    val folderId = target.folderId ?: target.id
+                    val nextOrder = dao.folderAppCount(folderId)
+                    dao.insertFolderApp(
+                        FolderAppEntity(
+                            folderId = folderId,
+                            packageName = dragged.packageName!!,
+                            activityClassName = dragged.activityClassName!!,
+                            sortOrder = nextOrder,
+                        ),
+                    )
+                    dao.deleteItem(dragged.id)
+                    true
+                }
+                else -> false
+            }
+        }
+
         suspend fun findEmptyCell(
             pageIndex: Int,
             columns: Int,

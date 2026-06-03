@@ -54,6 +54,7 @@ class LauncherPreferencesStore(
                 useDynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: true,
                 activeThemeId = prefs[KEY_ACTIVE_THEME],
                 activeIconPackPackage = prefs[KEY_ICON_PACK],
+                wallpaperUri = prefs[KEY_WALLPAPER_URI],
             )
         }
 
@@ -88,6 +89,12 @@ class LauncherPreferencesStore(
         }
     }
 
+    suspend fun setWallpaperUri(uri: String?) {
+        context.launcherDataStore.edit {
+            if (uri == null) it.remove(KEY_WALLPAPER_URI) else it[KEY_WALLPAPER_URI] = uri
+        }
+    }
+
     suspend fun setOnboardingComplete() {
         context.launcherDataStore.edit { it[KEY_ONBOARDING_DONE] = true }
     }
@@ -119,5 +126,6 @@ class LauncherPreferencesStore(
         private val KEY_ACTIVE_THEME = stringPreferencesKey("active_theme")
         private val KEY_ICON_PACK = stringPreferencesKey("icon_pack")
         private val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        private val KEY_WALLPAPER_URI = stringPreferencesKey("wallpaper_uri")
     }
 }

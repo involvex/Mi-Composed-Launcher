@@ -1,15 +1,18 @@
 [versions]
-agp = "8.13.2"
-kotlin = "2.0.21"
-ksp = "2.0.21-1.0.28"
+agp = "9.2.1"
+kotlin = "2.2.10"
+# Must match Kotlin version — see https://github.com/google/ksp/releases
+ksp = "2.2.10-2.0.2"
 coreKtx = "1.15.0"
 lifecycle = "2.8.7"
 activityCompose = "1.9.3"
 composeBom = "2024.12.01"
 navigation = "2.8.5"
-hilt = "2.52"
+# 2.54+ required for KSP2 with Kotlin 2.2
+hilt = "2.56.2"
 hiltNavigation = "1.2.0"
-room = "2.6.1"
+# 2.7+ required for KSP2 + suspend Unit DAO methods (unexpected jvm signature V)
+room = "2.7.2"
 datastore = "1.1.1"
 coil = "2.7.0"
 coroutines = "1.9.0"

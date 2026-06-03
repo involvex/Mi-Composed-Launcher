@@ -33,6 +33,9 @@ fun AppearanceSettingsScreen(
     onDynamicColorChange: (Boolean) -> Unit,
     onIconPackSelected: (String?) -> Unit,
     onImportThemeJson: () -> Unit,
+    onImportThemeZip: () -> Unit = {},
+    onPickWallpaper: () -> Unit = {},
+    onClearWallpaper: () -> Unit = {},
     onExportThemeJson: () -> Unit,
     onExportWorkspace: () -> Unit = {},
     onImportWorkspace: () -> Unit = {},
@@ -115,12 +118,29 @@ fun AppearanceSettingsScreen(
                 }
             }
 
+            Text("Wallpaper", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+            Button(onClick = onPickWallpaper) {
+                Text("Choose wallpaper (photo picker)")
+            }
+            Button(onClick = onClearWallpaper, modifier = Modifier.padding(top = 8.dp)) {
+                Text("Clear wallpaper")
+            }
+            Text(
+                "Uses the system photo picker on Android 13+ — no broad storage permission.",
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+
             Text("Theme import/export", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
             Button(onClick = onImportThemeJson) {
                 Text("Import theme.json from file")
             }
+            Button(onClick = onImportThemeZip, modifier = Modifier.padding(top = 8.dp)) {
+                Text("Import theme pack (.zip)")
+            }
             Text(
-                "Bundled sample: use device file picker above, or copy from assets/themes/default_dark.json",
+                "Zip should contain theme.json and optional wallpaper.png. " +
+                    "Sample: assets/themes/default_dark.json",
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(bottom = 8.dp),
             )

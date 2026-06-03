@@ -14,6 +14,7 @@ import com.micomposed.launcher.core.model.LauncherUiState
 import com.micomposed.launcher.data.apps.PackageRepository
 import com.micomposed.launcher.data.icons.IconResolver
 import com.micomposed.launcher.data.theme.ThemeEngine
+import android.net.Uri
 import com.micomposed.launcher.data.workspace.WorkspaceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -226,15 +227,62 @@ class LauncherViewModel
             }
         }
 
-        fun dragItemToCell(
+        fun dropItemAtCell(
             itemId: Long,
             cellX: Int,
             cellY: Int,
         ) {
             val pageIndex = manualState.value.currentPageIndex
             viewModelScope.launch {
-                workspaceRepository.moveItemToCell(itemId, pageIndex, cellX, cellY)
+                workspaceRepository.dropItemAtCell(itemId, pageIndex, cellX, cellY)
                 manualState.update { it.copy(selectedItemId = null) }
+            }
+        }
+
+        fun findSelectedAppKey(): AppKey? {
+            val itemId = manualState.value.selectedItemId ?: return null
+            val pages = uiState.value.pages
+            for (page in pages) {
+                for (item in page.items) {
+                    if (item.id == itemId && item is com.micomposed.launcher.core.model.WorkspaceItem.AppItem) {
+                        return item.appKey
+                    }
+                }
+            }
+            return null
+        }
+
+        fun setIconOverrideForSelected(
+            uri: Uri,
+            onDone: (Boolean) -> Unit,
+        ) {
+            val key = findSelectedAppKey()
+            if (key == null) {
+                onDone(false)
+                return
+            }
+            viewModelScope.launch {
+                iconResolver.setOverride(key, uri)
+                onDone(true)
+            }
+        }
+
+        fun setWallpaperUri(uri: Uri?) {
+            viewModelScope.launch {
+                preferencesStore.setWallpaperUri(uri?.toString())
+            }
+        }
+
+        fun importThemeZip(
+            input: java.io.InputStream,
+            onResult: (Boolean) -> Unit,
+        ) {
+            viewModelScope.launch {
+                val result = themeEngine.importThemeFromZip(input)
+                if (result.isSuccess) {
+                    preferencesStore.setActiveThemeId(result.getOrNull()?.id)
+                }
+                onResult(result.isSuccess)
             }
         }
 

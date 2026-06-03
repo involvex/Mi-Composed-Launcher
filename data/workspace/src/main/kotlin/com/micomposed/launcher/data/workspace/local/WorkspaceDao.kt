@@ -21,6 +21,9 @@ interface WorkspaceDao {
     @Query("SELECT * FROM folder_apps WHERE folderId = :folderId ORDER BY sortOrder")
     fun observeFolderApps(folderId: Long): Flow<List<FolderAppEntity>>
 
+    @Query("SELECT COUNT(*) FROM folder_apps WHERE folderId = :folderId")
+    suspend fun folderAppCount(folderId: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPage(page: PageEntity)
 

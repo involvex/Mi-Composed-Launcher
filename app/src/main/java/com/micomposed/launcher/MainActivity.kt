@@ -6,16 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -33,6 +34,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -46,12 +50,14 @@ import com.micomposed.launcher.domain.launcher.LauncherViewModel
 import com.micomposed.launcher.feature.drawer.AppDrawerSheet
 import com.micomposed.launcher.feature.folder.FolderSheet
 import com.micomposed.launcher.feature.home.HomeScreen
+import com.micomposed.launcher.feature.home.components.WallpaperBackground
 import com.micomposed.launcher.feature.onboarding.LauncherSetupScreen
 import com.micomposed.launcher.feature.settings.AppearanceSettingsScreen
 import com.micomposed.launcher.core.model.LayoutImportResult
 import com.micomposed.launcher.util.DefaultLauncherHelper
 import com.micomposed.launcher.util.ExternalLauncherLayoutReader
 import com.micomposed.launcher.util.LauncherDbArchiveExtractor
+import com.micomposed.launcher.util.UriReadPermission
 import com.micomposed.launcher.widget.WidgetHostManager
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -71,6 +77,7 @@ class MainActivity : ComponentActivity() {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val darkTheme = isSystemInDarkTheme()
             val importedTheme by themeEngine.activeTheme.collectAsStateWithLifecycle()
+            val themeWallpaperFile by themeEngine.themeWallpaperFile.collectAsStateWithLifecycle()
             val useDynamicColor by themeEngine.useDynamicColor.collectAsStateWithLifecycle()
             val colorScheme =
                 themeEngine.resolveColorScheme(
@@ -85,7 +92,9 @@ class MainActivity : ComponentActivity() {
                     LauncherRoot(
                         state = state,
                         dockAlpha = dockAlpha,
+                        themeWallpaperFile = themeWallpaperFile,
                         iconResolver = iconResolver,
+                        viewModel = viewModel,
                         onSetDefaultLauncher = { DefaultLauncherHelper.requestDefaultLauncher(this) },
                         onOpenHomeSettings = { DefaultLauncherHelper.openHomeSettings(this) },
                         onRefreshDefaultLauncherStatus = {
@@ -126,13 +135,13 @@ class MainActivity : ComponentActivity() {
                         onExitEditMode = { viewModel.setEditMode(false) },
                         onAddPage = { viewModel.addWorkspacePage() },
                         onSelectItem = viewModel::selectWorkspaceItem,
-                        onMoveItemToCell = viewModel::moveSelectedItemToCell,
-                        onDragItemToCell = { itemId, col, row ->
-                            viewModel.dragItemToCell(itemId, col, row)
-                        },
+                        onDropAtCell = viewModel::dropItemAtCell,
                         onRemoveSelected = viewModel::removeSelectedItem,
                         selectedItemId = viewModel.selectedItemId,
-                        onImportThemeFile = { uri -> importThemeFromUri(uri) },
+                        onImportThemeFile = { uri -> importThemeFromUri(viewModel, uri) },
+                        onImportThemeZip = { uri -> importThemeZipFromUri(viewModel, uri) },
+                        onPickWallpaper = { uri -> applyWallpaperUri(viewModel, uri) },
+                        onClearWallpaper = { viewModel.setWallpaperUri(null) },
                         onExportTheme = { exportThemeToClipboard() },
                         onExportWorkspace = { exportWorkspaceToClipboard(viewModel) },
                         onImportWorkspace = { uri -> importWorkspaceFromUri(viewModel, uri) },
@@ -186,7 +195,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun importThemeFromUri(uri: Uri) {
+    private fun importThemeFromUri(
+        viewModel: LauncherViewModel,
+        uri: Uri,
+    ) {
         runCatching {
             contentResolver.openInputStream(uri)?.use { stream ->
                 themeEngine.importThemeFromJson(stream)
@@ -196,6 +208,35 @@ class MainActivity : ComponentActivity() {
         }.onFailure {
             Toast.makeText(this, "Theme import failed", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun importThemeZipFromUri(
+        viewModel: LauncherViewModel,
+        uri: Uri,
+    ) {
+        runCatching {
+            contentResolver.openInputStream(uri)?.use { stream ->
+                viewModel.importThemeZip(stream) { ok ->
+                    Toast.makeText(
+                        this,
+                        if (ok) "Theme pack imported" else "Theme pack import failed",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }.onFailure {
+            Toast.makeText(this, "Could not read theme zip", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun applyWallpaperUri(
+        viewModel: LauncherViewModel,
+        uri: Uri?,
+    ) {
+        if (uri == null) return
+        UriReadPermission.persist(this, uri)
+        viewModel.setWallpaperUri(uri)
+        Toast.makeText(this, "Wallpaper updated", Toast.LENGTH_SHORT).show()
     }
 
     private fun exportThemeToClipboard() {
@@ -284,7 +325,9 @@ class MainActivity : ComponentActivity() {
 private fun LauncherRoot(
     state: com.micomposed.launcher.core.model.LauncherUiState,
     dockAlpha: Float,
+    themeWallpaperFile: java.io.File?,
     iconResolver: IconResolver,
+    viewModel: LauncherViewModel,
     widgetHostManager: WidgetHostManager,
     selectedItemId: Long?,
     onSetDefaultLauncher: () -> Unit,
@@ -310,6 +353,9 @@ private fun LauncherRoot(
     onDynamicColorChange: (Boolean) -> Unit,
     onIconPackSelected: (String?) -> Unit,
     onImportThemeFile: (Uri) -> Unit,
+    onImportThemeZip: (Uri) -> Unit,
+    onPickWallpaper: (Uri?) -> Unit,
+    onClearWallpaper: () -> Unit,
     onExportTheme: () -> Unit,
     onExportWorkspace: () -> Unit,
     onImportWorkspace: (Uri) -> Unit,
@@ -319,14 +365,46 @@ private fun LauncherRoot(
     onExitEditMode: () -> Unit,
     onAddPage: () -> Unit,
     onSelectItem: (Long) -> Unit,
-    onMoveItemToCell: (Int, Int) -> Unit,
-    onDragItemToCell: (Long, Int, Int) -> Unit,
+    onDropAtCell: (Long, Int, Int) -> Unit,
     onRemoveSelected: () -> Unit,
     getDrawerSections: (List<com.micomposed.launcher.core.model.LauncherAppInfo>) -> Map<Char, List<com.micomposed.launcher.core.model.LauncherAppInfo>>,
 ) {
-    val themeFilePicker =
+    val themeJsonPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) onImportThemeFile(uri)
+        }
+    val themeZipPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) onImportThemeZip(uri)
+        }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val iconCache = remember { mutableStateMapOf<String, Drawable?>() }
+    val pickIconImage =
+        rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            UriReadPermission.persist(context, uri)
+            val key = viewModel.findSelectedAppKey() ?: return@rememberLauncherForActivityResult
+            viewModel.setIconOverrideForSelected(uri) { ok ->
+                if (ok) {
+                    iconCache.remove(key.componentKey)
+                    scope.launch {
+                        iconCache[key.componentKey] = iconResolver.resolveIcon(key)
+                    }
+                }
+            }
+        }
+    val pickWallpaperModern =
+        rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+            onPickWallpaper(uri)
+        }
+    val pickWallpaperLegacy =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            onPickWallpaper(uri)
+        }
+    val canCustomizeSelectedIcon =
+        remember(selectedItemId, state.pages) {
+            viewModel.findSelectedAppKey() != null
         }
     val workspaceFilePicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -336,7 +414,6 @@ private fun LauncherRoot(
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) onImportLauncherDatabase(uri)
         }
-    val iconCache = remember { mutableStateMapOf<String, Drawable?>() }
 
     LaunchedEffect(state.allApps, state.preferences.activeIconPackPackage) {
         state.allApps.forEach { app ->
@@ -350,19 +427,10 @@ private fun LauncherRoot(
         onRefreshDefaultLauncherStatus()
     }
 
-    Box(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors =
-                            listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                                MaterialTheme.colorScheme.background,
-                            ),
-                    ),
-                ),
+    WallpaperBackground(
+        wallpaperUri = state.preferences.wallpaperUri,
+        themeWallpaperFile = themeWallpaperFile,
+        modifier = Modifier.fillMaxSize(),
     ) {
         when {
             state.showOnboarding ->
@@ -384,8 +452,21 @@ private fun LauncherRoot(
                     onDynamicColorChange = onDynamicColorChange,
                     onIconPackSelected = onIconPackSelected,
                     onImportThemeJson = {
-                        themeFilePicker.launch(arrayOf("application/json", "text/*"))
+                        themeJsonPicker.launch(arrayOf("application/json", "text/*"))
                     },
+                    onImportThemeZip = {
+                        themeZipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed"))
+                    },
+                    onPickWallpaper = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            pickWallpaperModern.launch(
+                                PickVisualMediaRequest(PickVisualMedia.ImageOnly),
+                            )
+                        } else {
+                            pickWallpaperLegacy.launch(arrayOf("image/*"))
+                        }
+                    },
+                    onClearWallpaper = onClearWallpaper,
                     onExportThemeJson = onExportTheme,
                     onExportWorkspace = onExportWorkspace,
                     onImportWorkspace = { workspaceFilePicker.launch(arrayOf("application/json", "text/*")) },
@@ -420,11 +501,14 @@ private fun LauncherRoot(
                     onToggleEditMode = onToggleEditMode,
                     onOpenSettings = onOpenSettings,
                     onSelectItem = onSelectItem,
-                    onMoveItemToCell = onMoveItemToCell,
-                    onDragItemToCell = onDragItemToCell,
+                    onDropAtCell = onDropAtCell,
                     onExitEditMode = onExitEditMode,
                     onAddWidget = onAddWidget,
                     onRemoveSelected = onRemoveSelected,
+                    onCustomizeSelectedIcon = {
+                        pickIconImage.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                    },
+                    canCustomizeSelectedIcon = canCustomizeSelectedIcon,
                 )
         }
 

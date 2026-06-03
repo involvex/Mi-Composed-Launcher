@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.serializer
+import java.io.File
 import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -29,8 +30,11 @@ class ThemeEngine
         @ApplicationContext private val context: Context,
     ) {
         private val json = Json { ignoreUnknownKeys = true }
+        private val themesRoot: File = File(context.filesDir, "themes").apply { mkdirs() }
         private val _activeTheme = MutableStateFlow<ThemePackV1?>(null)
         val activeTheme: StateFlow<ThemePackV1?> = _activeTheme.asStateFlow()
+        private val _themeWallpaperFile = MutableStateFlow<File?>(null)
+        val themeWallpaperFile: StateFlow<File?> = _themeWallpaperFile.asStateFlow()
         private val _useDynamicColor = MutableStateFlow(true)
         val useDynamicColor: StateFlow<Boolean> = _useDynamicColor.asStateFlow()
 
@@ -53,9 +57,20 @@ class ThemeEngine
                 theme
             }
 
+        fun importThemeFromZip(input: InputStream): Result<ThemePackV1> =
+            runCatching {
+                val bundle = ThemeZipImporter.importZip(input, themesRoot)
+                _activeTheme.value = bundle.theme
+                _themeWallpaperFile.value = bundle.wallpaperFile
+                bundle.theme
+            }
+
         fun clearImportedTheme() {
             _activeTheme.value = null
+            _themeWallpaperFile.value = null
         }
+
+        fun themeWallpaperFileForActiveTheme(): File? = _themeWallpaperFile.value
 
         fun exportActiveThemeJson(): String? {
             val theme = _activeTheme.value ?: return null

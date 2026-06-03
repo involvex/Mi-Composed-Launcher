@@ -67,6 +67,7 @@ data class LauncherPreferences(
     val activeThemeId: String? = null,
     val activeIconPackPackage: String? = null,
     val drawerSearchQuery: String = "",
+    val wallpaperUri: String? = null,
 )
 
 data class LauncherAppInfo(
