@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="database" path="launcher_workspace.db" />
+    <include domain="sharedpref" path="launcher_preferences.preferences_pb" />
+    <include domain="sharedpref" path="icon_overrides.preferences_pb" />
+</full-backup-content>

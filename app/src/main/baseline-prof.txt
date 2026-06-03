@@ -1,0 +1,3 @@
+# Baseline profile placeholders for startup-critical paths.
+HSPLcom/micomposed/launcher/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/micomposed/launcher/domain/launcher/LauncherViewModel;-><init>(...)V

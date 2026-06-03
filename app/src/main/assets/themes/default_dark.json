@@ -1,0 +1,16 @@
+{
+  "id": "default_dark",
+  "name": "Default Dark",
+  "version": 1,
+  "primary": 4285238524,
+  "onPrimary": 4278190080,
+  "secondary": 4278449094,
+  "onSecondary": 4278190080,
+  "background": 4279374354,
+  "onBackground": 4294967295,
+  "surface": 4280887596,
+  "onSurface": 4294967295,
+  "dockAlpha": 0.9,
+  "iconMask": "squircle",
+  "fontScale": 1.0
+}
