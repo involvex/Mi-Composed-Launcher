@@ -271,17 +271,26 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun importFromPocoLauncher(viewModel: LauncherViewModel) {
-        val xml = ExternalLauncherLayoutReader.exportLayoutXml(this)
-        if (xml == null) {
-            Toast.makeText(
-                this,
-                "Could not read POCO/MIUI layout. Set POCO as default home and try again, or import launcher.db.",
-                Toast.LENGTH_LONG,
-            ).show()
-            return
-        }
-        viewModel.importLayoutFromXml(xml) { result ->
-            showLayoutImportToast(result)
+        when (val export = ExternalLauncherLayoutReader.exportLayout(this, packageName)) {
+            is ExternalLauncherLayoutReader.ExportResult.Success ->
+                viewModel.importLayoutFromXml(export.xml) { result ->
+                    showLayoutImportToast(result)
+                }
+            is ExternalLauncherLayoutReader.ExportResult.Failure -> {
+                val message =
+                    when (export.reason) {
+                        ExternalLauncherLayoutReader.ExportResult.Failure.Reason.NEEDS_POCO_AS_DEFAULT -> {
+                            val current = export.defaultHomePackage ?: "another app"
+                            "Default home is $current, not POCO/MIUI. Open Home app settings, choose POCO Launcher, import again, then switch back."
+                        }
+                        ExternalLauncherLayoutReader.ExportResult.Failure.Reason.NO_MIUI_LAUNCHER_INSTALLED ->
+                            "POCO/MIUI launcher is not installed. Use Import launcher database (.db) instead."
+                        ExternalLauncherLayoutReader.ExportResult.Failure.Reason.EXPORT_NOT_AVAILABLE ->
+                            "POCO/MIUI did not expose layout XML (often blocked for third-party apps). " +
+                                "Use Import launcher database from MIUI backup or a copied launcher.db."
+                    }
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
         }
     }
 

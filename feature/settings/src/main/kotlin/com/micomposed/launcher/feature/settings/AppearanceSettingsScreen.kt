@@ -158,8 +158,8 @@ fun AppearanceSettingsScreen(
                 Text("Import from POCO / MIUI launcher")
             }
             Text(
-                "Uses the installed POCO/MIUI app when it is still your default home launcher. " +
-                    "If that fails, use the database import below.",
+                "Works only when POCO/MIUI is the default home app (not Mi-Composed). Many devices block XML export; " +
+                    "then use the database import below.",
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
