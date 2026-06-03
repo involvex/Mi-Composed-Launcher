@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_title">Set up Mi-Composed</string>
+    <string name="setup_welcome_headline">Your home screen, your rules</string>
+    <string name="setup_welcome_body">A clean POCO-style launcher with themes, icon packs, and folders — no ads and no promotional feeds.</string>
+    <string name="setup_step_default_title">Make Mi-Composed your Home app</string>
+    <string name="setup_step_default_body">Android needs a default home app to show this launcher when you press Home or swipe up from the gesture bar.</string>
+    <string name="setup_step_default_hint">When the system sheet appears, choose Mi-Composed and tap Always.</string>
+    <string name="setup_status_default_active">Mi-Composed is your default Home app</string>
+    <string name="setup_status_default_missing">Mi-Composed is not the default Home app yet</string>
+    <string name="setup_action_choose_home">Choose as default Home app</string>
+    <string name="setup_action_home_settings">Open Home app settings</string>
+    <string name="setup_action_check_again">Check again</string>
+    <string name="setup_step_ready_title">You are all set</string>
+    <string name="setup_step_ready_body">Your workspace, dock, and app drawer are ready. Long-press the home screen anytime to customize.</string>
+    <string name="setup_action_get_started">Get started</string>
+    <string name="setup_action_next">Next</string>
+    <string name="setup_action_back">Back</string>
+    <string name="setup_step_label_welcome">Welcome</string>
+    <string name="setup_step_label_default">Default home</string>
+    <string name="setup_step_label_ready">Ready</string>
+</resources>

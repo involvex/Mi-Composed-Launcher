@@ -1,8 +1,15 @@
 package com.micomposed.launcher.feature.home.components
 
 import android.graphics.drawable.Drawable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -11,9 +18,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -34,8 +43,20 @@ fun AppIcon(
     isEditMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    wiggleInEditMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val wiggleTransition = rememberInfiniteTransition(label = "wiggle")
+    val wiggleRotation by wiggleTransition.animateFloat(
+        initialValue = -2.5f,
+        targetValue = 2.5f,
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(140, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+        label = "wiggle_rotation",
+    )
     val shape =
         when (iconShape) {
             IconShape.Circle -> CircleShape
@@ -45,7 +66,18 @@ fun AppIcon(
     Column(
         modifier =
             modifier
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .graphicsLayer {
+                    if (wiggleInEditMode) {
+                        rotationZ = wiggleRotation
+                    }
+                }
+                .then(
+                    if (wiggleInEditMode) {
+                        Modifier.clickable(onClick = onClick)
+                    } else {
+                        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                    },
+                )
                 .semantics { contentDescription = label },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

@@ -66,21 +66,48 @@ class WidgetHostManager
             activity.startActivityForResult(intent, REQUEST_BIND_APPWIDGET)
         }
 
-        fun onBindResult(
+        fun onActivityResult(
+            requestCode: Int,
             resultCode: Int,
             data: Intent?,
         ) {
-            val widgetId = pendingBindId ?: return
             val callback = onBindComplete
+            val fallbackId = pendingBindId
             pendingBindId = null
             onBindComplete = null
-            if (resultCode == Activity.RESULT_OK) {
-                val info = AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId)
-                if (info != null && callback != null) {
-                    callback(widgetId, info)
-                }
-            } else {
+            if (resultCode != Activity.RESULT_OK) {
+                fallbackId?.let { deleteWidgetId(it) }
+                return
+            }
+            val widgetId =
+                data?.getIntExtra(
+                    AppWidgetManager.EXTRA_APPWIDGET_ID,
+                    fallbackId ?: AppWidgetManager.INVALID_APPWIDGET_ID,
+                ) ?: fallbackId
+            if (widgetId == null || widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+                fallbackId?.let { deleteWidgetId(it) }
+                return
+            }
+            val manager = AppWidgetManager.getInstance(context)
+            val info = manager.getAppWidgetInfo(widgetId) ?: run {
                 deleteWidgetId(widgetId)
+                return
+            }
+            if (callback == null) return
+            if (manager.bindAppWidgetIdIfAllowed(widgetId, info.provider)) {
+                callback(widgetId, info)
+            } else {
+                pendingBindId = widgetId
+                onBindComplete = callback
+                bindActivity?.let { activity ->
+                    val bindIntent =
+                        Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                        }
+                    @Suppress("DEPRECATION")
+                    activity.startActivityForResult(bindIntent, REQUEST_BIND_APPWIDGET)
+                }
             }
         }
 

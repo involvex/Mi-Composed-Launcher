@@ -1,12 +1,14 @@
 package com.micomposed.launcher.feature.home
 
+import android.appwidget.AppWidgetHostView
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -20,31 +22,44 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.micomposed.launcher.core.model.AppKey
-import com.micomposed.launcher.core.model.DockSlot
 import com.micomposed.launcher.core.model.LauncherUiState
-import com.micomposed.launcher.core.model.WorkspaceItem
-import com.micomposed.launcher.feature.home.components.AppGrid
+import com.micomposed.launcher.core.model.WorkspacePage
 import com.micomposed.launcher.feature.home.components.DockAppUi
 import com.micomposed.launcher.feature.home.components.DockBar
-import com.micomposed.launcher.feature.home.components.GridCellUi
+import com.micomposed.launcher.feature.home.components.EditModeToolbar
+import com.micomposed.launcher.feature.home.components.PageIndicatorDots
+import com.micomposed.launcher.feature.home.components.WorkspaceCellGrid
+import com.micomposed.launcher.feature.home.gesture.homeScreenGestures
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     state: LauncherUiState,
     dockAlpha: Float,
-    resolveIcon: suspend (AppKey) -> Drawable?,
     iconCache: Map<String, Drawable?>,
+    selectedItemId: Long?,
+    widgetViewFactory: (Int) -> AppWidgetHostView?,
     onAppClick: (AppKey) -> Unit,
-    onAppLongClick: (WorkspaceItem) -> Unit,
+    onFolderClick: (Long) -> Unit,
     onDockClick: (AppKey) -> Unit,
     onSwipeUp: () -> Unit,
+    onSwipeDown: () -> Unit,
+    onDoubleTap: () -> Unit,
     onPageChanged: (Int) -> Unit,
-    onEnterEditMode: () -> Unit,
+    onToggleEditMode: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onSelectItem: (Long) -> Unit,
+    onMoveItemToCell: (Int, Int) -> Unit,
+    onDragItemToCell: (Long, Int, Int) -> Unit,
+    onExitEditMode: () -> Unit,
+    onAddWidget: () -> Unit,
+    onRemoveSelected: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pages = state.pages.ifEmpty { listOf(com.micomposed.launcher.core.model.WorkspacePage(0, emptyList())) }
+    val pages = state.pages.ifEmpty { listOf(WorkspacePage(0, emptyList())) }
     val pagerState = rememberPagerState(pageCount = { pages.size })
+    val appTitles = state.allApps.associate { it.key.componentKey to it.title }
+    val gestureMap = state.preferences.gestureMap
 
     LaunchedEffect(pagerState.currentPage) {
         onPageChanged(pagerState.currentPage)
@@ -55,78 +70,84 @@ fun HomeScreen(
             modifier
                 .fillMaxSize()
                 .background(Color.Transparent)
-                .pointerInput(Unit) {
-                    var totalDrag = 0f
-                    detectVerticalDragGestures(
-                        onDragEnd = {
-                            if (totalDrag < -80f) onSwipeUp()
-                            totalDrag = 0f
-                        },
-                        onVerticalDrag = { _, dragAmount ->
-                            totalDrag += dragAmount
-                        },
-                    )
-                },
+                .homeScreenGestures(
+                    enabled = !state.isEditMode && !state.isDrawerOpen,
+                    gestureMap = gestureMap,
+                    onSwipeUp = onSwipeUp,
+                    onSwipeDown = onSwipeDown,
+                    onDoubleTap = onDoubleTap,
+                ),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            if (state.isEditMode) {
+                EditModeToolbar(
+                    hasSelection = selectedItemId != null,
+                    onOpenSettings = onOpenSettings,
+                    onDone = onExitEditMode,
+                    onAddWidget = onAddWidget,
+                    onRemove = onRemoveSelected,
+                )
+            }
+
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.weight(1f),
+                userScrollEnabled = !state.isEditMode,
             ) { pageIndex ->
                 val page = pages[pageIndex]
-                val cells =
-                    page.items.mapNotNull { item ->
-                        when (item) {
-                            is WorkspaceItem.AppItem -> {
-                                val app = state.allApps.find { it.key == item.appKey }
-                                GridCellUi(
-                                    item = item,
-                                    label = app?.title ?: item.appKey.packageName,
-                                    drawable = iconCache[item.appKey.componentKey],
-                                )
-                            }
-                            is WorkspaceItem.FolderItem ->
-                                GridCellUi(
-                                    item = item,
-                                    label = item.title,
-                                    drawable = null,
-                                )
-                            is WorkspaceItem.WidgetItem ->
-                                GridCellUi(
-                                    item = item,
-                                    label = "Widget",
-                                    drawable = null,
-                                )
-                        }
-                    }
-                if (cells.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                val showEmptyHint = page.items.isEmpty() && !state.isEditMode
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (showEmptyHint) {
+                                    Modifier.pointerInput(Unit) {
+                                        detectTapGestures(onLongPress = { onToggleEditMode() })
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                ) {
+                    if (showEmptyHint) {
                         Text(
-                            text = "Long-press to customize",
+                            text = "Long-press empty space to customize",
+                            modifier = Modifier.align(Alignment.Center),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         )
                     }
-                } else {
-                    AppGrid(
-                        cells = cells,
+                    WorkspaceCellGrid(
+                        items = page.items,
                         gridSpec = state.preferences.gridSpec,
                         iconShape = state.preferences.iconShape,
+                        iconCache = iconCache,
+                        appTitles = appTitles,
                         isEditMode = state.isEditMode,
-                        onAppClick = { item ->
-                            when (item) {
-                                is WorkspaceItem.AppItem -> onAppClick(item.appKey)
-                                is WorkspaceItem.FolderItem -> onAppLongClick(item)
-                                else -> Unit
-                            }
-                        },
-                        onAppLongClick = {
-                            if (!state.isEditMode) onEnterEditMode()
-                            onAppLongClick(it)
-                        },
+                        selectedItemId = selectedItemId,
+                        widgetViewFactory = widgetViewFactory,
+                        onAppClick = onAppClick,
+                        onFolderClick = onFolderClick,
+                        onToggleEditMode = onToggleEditMode,
+                        onSelectItem = onSelectItem,
+                        onMoveToCell = onMoveItemToCell,
+                        onDragItemToCell = onDragItemToCell,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            if (pages.size > 1) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PageIndicatorDots(
+                        pageCount = pages.size,
+                        currentPage = pagerState.currentPage,
+                        activeColor = MaterialTheme.colorScheme.primary,
+                        inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
                     )
                 }
             }
@@ -150,19 +171,24 @@ fun HomeScreen(
                 dockAlpha = dockAlpha,
                 isEditMode = state.isEditMode,
                 onAppClick = { slot -> slot.appKey?.let(onDockClick) },
-                onAppLongClick = { onEnterEditMode() },
+                onAppLongClick = { onToggleEditMode() },
             )
         }
 
-        if (pages.size > 1) {
+        if (state.isEditMode) {
             Text(
-                text = "${pagerState.currentPage + 1} / ${pages.size}",
+                text =
+                    if (selectedItemId != null) {
+                        "Drag icons to move · tap a cell as fallback"
+                    } else {
+                        "Long-press empty space to exit · drag icons to rearrange"
+                    },
                 modifier =
                     Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 48.dp),
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 88.dp),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
             )
         }
     }

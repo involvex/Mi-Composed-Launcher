@@ -34,7 +34,12 @@ fun AppearanceSettingsScreen(
     onIconPackSelected: (String?) -> Unit,
     onImportThemeJson: () -> Unit,
     onExportThemeJson: () -> Unit,
+    onExportWorkspace: () -> Unit = {},
+    onImportWorkspace: () -> Unit = {},
+    onImportPocoLauncher: () -> Unit = {},
+    onImportLauncherDatabase: () -> Unit = {},
     onAddHomePage: () -> Unit = {},
+    onShowSetupWizard: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -49,6 +54,11 @@ fun AppearanceSettingsScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
         ) {
+            Text("Launcher", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = onShowSetupWizard, modifier = Modifier.padding(bottom = 12.dp)) {
+                Text("Run setup wizard again")
+            }
+
             Text("Customization hub", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Grid, icons, labels, themes — no ads, no promotional rows.",
@@ -107,10 +117,46 @@ fun AppearanceSettingsScreen(
 
             Text("Theme import/export", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
             Button(onClick = onImportThemeJson) {
-                Text("Import theme.json")
+                Text("Import theme.json from file")
             }
+            Text(
+                "Bundled sample: use device file picker above, or copy from assets/themes/default_dark.json",
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
             Button(onClick = onExportThemeJson, modifier = Modifier.padding(top = 8.dp)) {
                 Text("Export current theme")
+            }
+
+            Text("Home layout", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+            Text(
+                "Import your POCO/MIUI home screen so you do not have to arrange apps again.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            Button(onClick = onImportPocoLauncher) {
+                Text("Import from POCO / MIUI launcher")
+            }
+            Text(
+                "Uses the installed POCO/MIUI app when it is still your default home launcher. " +
+                    "If that fails, use the database import below.",
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+            Button(onClick = onImportLauncherDatabase) {
+                Text("Import launcher database (.db / backup zip)")
+            }
+            Text(
+                "Pick launcher.db from a MIUI local backup (MIUI/backup/AllBackup), a Lawnchair/Nova backup zip, " +
+                    "or /data/data/.../databases/launcher.db copied with root.",
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            Button(onClick = onExportWorkspace) {
+                Text("Export Mi-Composed layout to clipboard")
+            }
+            Button(onClick = onImportWorkspace, modifier = Modifier.padding(top = 8.dp)) {
+                Text("Import Mi-Composed layout JSON")
             }
 
             Text(

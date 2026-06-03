@@ -4,16 +4,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.micomposed.launcher.core.datastore.LauncherPreferencesStore
 import com.micomposed.launcher.core.model.AppKey
+import com.micomposed.launcher.core.model.FolderContents
 import com.micomposed.launcher.core.model.GridSpec
 import com.micomposed.launcher.core.model.IconShape
 import com.micomposed.launcher.core.model.LauncherAppInfo
-import com.micomposed.launcher.core.model.LauncherPreferences
+import com.micomposed.launcher.core.model.LayoutImportResult
+import com.micomposed.launcher.core.model.LayoutImportStats
 import com.micomposed.launcher.core.model.LauncherUiState
 import com.micomposed.launcher.data.apps.PackageRepository
 import com.micomposed.launcher.data.icons.IconResolver
 import com.micomposed.launcher.data.theme.ThemeEngine
 import com.micomposed.launcher.data.workspace.WorkspaceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -34,6 +38,7 @@ class LauncherViewModel
         private val themeEngine: ThemeEngine,
     ) : ViewModel() {
         private val manualState = MutableStateFlow(ManualUiFlags())
+        private var searchDebounceJob: Job? = null
 
         val uiState =
             combine(
@@ -43,7 +48,7 @@ class LauncherViewModel
                 preferencesStore.onboardingComplete,
                 manualState,
             ) { apps, workspace, prefs, onboardingDone, manual ->
-                val query = manual.searchQuery.trim().lowercase()
+                val query = manual.debouncedSearchQuery.trim().lowercase()
                 val drawerApps =
                     if (query.isEmpty()) {
                         apps
@@ -75,6 +80,9 @@ class LauncherViewModel
                 LauncherUiState(isLoading = true),
             )
 
+        val selectedItemId: Long?
+            get() = manualState.value.selectedItemId
+
         init {
             viewModelScope.launch {
                 packageRepository.refresh()
@@ -101,7 +109,19 @@ class LauncherViewModel
         }
 
         fun setEditMode(enabled: Boolean) {
-            manualState.update { it.copy(isEditMode = enabled) }
+            manualState.update {
+                it.copy(isEditMode = enabled, selectedItemId = if (enabled) it.selectedItemId else null)
+            }
+        }
+
+        fun toggleEditMode() {
+            manualState.update { flags ->
+                if (flags.isEditMode) {
+                    flags.copy(isEditMode = false, selectedItemId = null)
+                } else {
+                    flags.copy(isEditMode = true)
+                }
+            }
         }
 
         fun setCurrentPage(index: Int) {
@@ -110,6 +130,36 @@ class LauncherViewModel
 
         fun setSearchQuery(query: String) {
             manualState.update { it.copy(searchQuery = query) }
+            searchDebounceJob?.cancel()
+            searchDebounceJob =
+                viewModelScope.launch {
+                    delay(300)
+                    manualState.update { it.copy(debouncedSearchQuery = query) }
+                }
+        }
+
+        fun selectWorkspaceItem(itemId: Long) {
+            manualState.update { it.copy(selectedItemId = itemId) }
+        }
+
+        fun moveSelectedItemToCell(
+            cellX: Int,
+            cellY: Int,
+        ) {
+            val itemId = manualState.value.selectedItemId ?: return
+            val pageIndex = manualState.value.currentPageIndex
+            viewModelScope.launch {
+                workspaceRepository.moveItemToCell(itemId, pageIndex, cellX, cellY)
+                manualState.update { it.copy(selectedItemId = null) }
+            }
+        }
+
+        fun removeSelectedItem() {
+            val itemId = manualState.value.selectedItemId ?: return
+            viewModelScope.launch {
+                workspaceRepository.removeItem(itemId)
+                manualState.update { it.copy(selectedItemId = null) }
+            }
         }
 
         fun openFolder(folderId: Long) {
@@ -130,6 +180,13 @@ class LauncherViewModel
         fun completeOnboarding() {
             viewModelScope.launch { preferencesStore.setOnboardingComplete() }
             manualState.update { it.copy(forceOnboarding = false) }
+        }
+
+        fun showSetupWizardAgain() {
+            viewModelScope.launch {
+                preferencesStore.clearOnboardingComplete()
+            }
+            manualState.update { it.copy(forceOnboarding = true) }
         }
 
         fun updateGridSpec(gridSpec: GridSpec) {
@@ -165,7 +222,19 @@ class LauncherViewModel
             cellY: Int,
         ) {
             viewModelScope.launch {
-                workspaceRepository.moveItem(itemId, pageIndex, cellX, cellY)
+                workspaceRepository.moveItemToCell(itemId, pageIndex, cellX, cellY)
+            }
+        }
+
+        fun dragItemToCell(
+            itemId: Long,
+            cellX: Int,
+            cellY: Int,
+        ) {
+            val pageIndex = manualState.value.currentPageIndex
+            viewModelScope.launch {
+                workspaceRepository.moveItemToCell(itemId, pageIndex, cellX, cellY)
+                manualState.update { it.copy(selectedItemId = null) }
             }
         }
 
@@ -193,6 +262,121 @@ class LauncherViewModel
             }
         }
 
+        fun addWidgetAtNextFreeCell(
+            appWidgetId: Int,
+            providerPackage: String,
+            providerClass: String,
+            spanX: Int = 2,
+            spanY: Int = 2,
+        ) {
+            viewModelScope.launch {
+                val pageIndex = manualState.value.currentPageIndex
+                val grid = uiState.value.preferences.gridSpec
+                val cell =
+                    workspaceRepository.findEmptyCell(
+                        pageIndex,
+                        grid.columns,
+                        grid.rows,
+                    ) ?: return@launch
+                workspaceRepository.addWidgetItem(
+                    pageIndex,
+                    cell.first,
+                    cell.second,
+                    spanX,
+                    spanY,
+                    appWidgetId,
+                    providerPackage,
+                    providerClass,
+                )
+            }
+        }
+
+        fun exportWorkspaceJson(onResult: (String) -> Unit) {
+            viewModelScope.launch {
+                onResult(workspaceRepository.exportBackupJson())
+            }
+        }
+
+        fun importWorkspaceJson(
+            json: String,
+            onResult: (Boolean) -> Unit,
+        ) {
+            viewModelScope.launch {
+                onResult(workspaceRepository.importLayoutFromJson(json).isSuccess)
+            }
+        }
+
+        fun importLayoutFromDatabaseFile(
+            dbPath: String,
+            onResult: (LayoutImportResult) -> Unit,
+        ) {
+            viewModelScope.launch {
+                onResult(
+                    workspaceRepository.importLayoutFromDatabaseFile(dbPath).toLayoutImportResult(),
+                )
+            }
+        }
+
+        fun importLayoutFromXml(
+            xml: String,
+            onResult: (LayoutImportResult) -> Unit,
+        ) {
+            viewModelScope.launch {
+                onResult(workspaceRepository.importLayoutFromXml(xml).toLayoutImportResult())
+            }
+        }
+
+        fun importLayoutFromAutoDetectedFile(
+            text: String,
+            onResult: (LayoutImportResult) -> Unit,
+        ) {
+            viewModelScope.launch {
+                onResult(
+                    workspaceRepository.importLayoutFromAutoDetectedText(text).toLayoutImportResult(),
+                )
+            }
+        }
+
+        private fun Result<LayoutImportStats>.toLayoutImportResult(): LayoutImportResult =
+            fold(
+                onSuccess = { stats ->
+                    LayoutImportResult(
+                        success = true,
+                        message = formatImportMessage(stats),
+                        stats = stats,
+                    )
+                },
+                onFailure = { error ->
+                    LayoutImportResult(
+                        success = false,
+                        message = error.message ?: "Import failed",
+                    )
+                },
+            )
+
+        private fun formatImportMessage(stats: LayoutImportStats): String {
+            val parts =
+                buildList {
+                    add("${stats.appCount} apps")
+                    if (stats.folderCount > 0) add("${stats.folderCount} folders")
+                    if (stats.dockCount > 0) add("${stats.dockCount} dock icons")
+                    add("${stats.pageCount} pages")
+                }
+            val skipped =
+                buildList {
+                    if (stats.skippedWidgets > 0) add("${stats.skippedWidgets} widgets skipped")
+                    if (stats.skippedItems > 0) add("${stats.skippedItems} items skipped")
+                }
+            return "Imported ${parts.joinToString(", ")}." +
+                if (skipped.isEmpty()) "" else " ${skipped.joinToString(", ")}."
+        }
+
+        fun exportThemeJson(onResult: (String?) -> Unit) {
+            onResult(themeEngine.exportActiveThemeJson())
+        }
+
+        fun importThemeJson(text: String): Boolean = themeEngine.importThemeFromJsonString(text).isSuccess
+
         fun getDrawerSections(apps: List<LauncherAppInfo>): Map<Char, List<LauncherAppInfo>> =
             apps.groupBy { app ->
                 val first = app.title.firstOrNull()?.uppercaseChar() ?: '#'
@@ -203,9 +387,11 @@ class LauncherViewModel
             val isEditMode: Boolean = false,
             val isDrawerOpen: Boolean = false,
             val isSettingsOpen: Boolean = false,
-            val activeFolder: com.micomposed.launcher.core.model.FolderContents? = null,
+            val activeFolder: FolderContents? = null,
             val currentPageIndex: Int = 0,
             val searchQuery: String = "",
+            val debouncedSearchQuery: String = "",
+            val selectedItemId: Long? = null,
             val isDefaultLauncher: Boolean = false,
             val forceOnboarding: Boolean = false,
         )

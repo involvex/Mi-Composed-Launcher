@@ -32,13 +32,28 @@ Release:
 
 ## Set as default launcher
 
-1. Install the APK.
-2. Press Home — choose **Mi-Composed**, or use in-app onboarding **Set as default home app**.
-3. On Android 10+: the system role picker is used when available.
+On first launch, a **3-step setup wizard** walks you through making Mi-Composed the default Home app:
+
+1. **Welcome** — overview of features  
+2. **Default home** — opens the system picker (`RoleManager` on Android 10+), with status card, **Check again**, and fallback **Home app settings**  
+3. **Ready** — **Get started** (enabled once Mi-Composed is default)
+
+The wizard re-checks default-launcher status whenever you return from the system UI. You can run it again from **Settings → Run setup wizard again**.
 
 ## Theme import
 
-Place a `theme.json` matching `ThemePackV1` (see `app/src/main/assets/themes/default_dark.json`) and import from **Settings → Appearance → Import theme.json**.
+Place a `theme.json` matching `ThemePackV1` (see `app/src/main/assets/themes/default_dark.json`) and import from **Settings → Appearance → Import theme.json from file**.
+
+## Edit mode (home screen)
+
+1. Long-press the home screen → edit mode.
+2. Tap an icon to select it, then tap an empty cell to move (swap if occupied).
+3. Use the delete FAB to remove the selected icon.
+4. Use **+** FABs to add a page or pick a widget.
+
+## Backup
+
+**Settings → Appearance** can export/import workspace layout JSON and copy theme JSON to the clipboard.
 
 ## Project structure
 

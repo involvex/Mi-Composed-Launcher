@@ -44,7 +44,11 @@ class LauncherPreferencesStore(
                 gestureMap =
                     GestureMap(
                         swipeUp = gestureFromOrdinal(prefs[KEY_GESTURE_SWIPE_UP] ?: 1),
-                        swipeDown = gestureFromOrdinal(prefs[KEY_GESTURE_SWIPE_DOWN] ?: 0),
+                        swipeDown =
+                            gestureFromOrdinal(
+                                prefs[KEY_GESTURE_SWIPE_DOWN]
+                                    ?: GestureAction.OpenSettings.ordinal,
+                            ),
                         doubleTap = gestureFromOrdinal(prefs[KEY_GESTURE_DOUBLE_TAP] ?: 0),
                     ),
                 useDynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: true,
@@ -86,6 +90,10 @@ class LauncherPreferencesStore(
 
     suspend fun setOnboardingComplete() {
         context.launcherDataStore.edit { it[KEY_ONBOARDING_DONE] = true }
+    }
+
+    suspend fun clearOnboardingComplete() {
+        context.launcherDataStore.edit { it.remove(KEY_ONBOARDING_DONE) }
     }
 
     val onboardingComplete: Flow<Boolean> =

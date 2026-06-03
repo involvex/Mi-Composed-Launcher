@@ -1,11 +1,18 @@
 package com.micomposed.launcher
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Brush
@@ -15,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -32,16 +40,18 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.micomposed.launcher.core.model.AppKey
 import com.micomposed.launcher.core.model.GridSpec
-import com.micomposed.launcher.core.model.WorkspaceItem
 import com.micomposed.launcher.data.icons.IconResolver
 import com.micomposed.launcher.data.theme.ThemeEngine
 import com.micomposed.launcher.domain.launcher.LauncherViewModel
 import com.micomposed.launcher.feature.drawer.AppDrawerSheet
 import com.micomposed.launcher.feature.folder.FolderSheet
 import com.micomposed.launcher.feature.home.HomeScreen
-import com.micomposed.launcher.feature.onboarding.OnboardingScreen
+import com.micomposed.launcher.feature.onboarding.LauncherSetupScreen
 import com.micomposed.launcher.feature.settings.AppearanceSettingsScreen
+import com.micomposed.launcher.core.model.LayoutImportResult
 import com.micomposed.launcher.util.DefaultLauncherHelper
+import com.micomposed.launcher.util.ExternalLauncherLayoutReader
+import com.micomposed.launcher.util.LauncherDbArchiveExtractor
 import com.micomposed.launcher.widget.WidgetHostManager
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -77,22 +87,29 @@ class MainActivity : ComponentActivity() {
                         dockAlpha = dockAlpha,
                         iconResolver = iconResolver,
                         onSetDefaultLauncher = { DefaultLauncherHelper.requestDefaultLauncher(this) },
-                        onCheckDefaultLauncher = {
-                            DefaultLauncherHelper.isDefaultLauncher(this).also {
-                                viewModel.setDefaultLauncherStatus(it)
-                            }
+                        onOpenHomeSettings = { DefaultLauncherHelper.openHomeSettings(this) },
+                        onRefreshDefaultLauncherStatus = {
+                            viewModel.setDefaultLauncherStatus(
+                                DefaultLauncherHelper.isDefaultLauncher(this),
+                            )
                         },
                         onCompleteOnboarding = { viewModel.completeOnboarding() },
                         onLaunchApp = viewModel::launchApp,
                         onSwipeUp = { viewModel.setDrawerOpen(true) },
+                        onSwipeDown = { viewModel.setSettingsOpen(true) },
+                        onDoubleTap = { viewModel.toggleEditMode() },
                         onDrawerDismiss = { viewModel.setDrawerOpen(false) },
                         onSearchQuery = viewModel::setSearchQuery,
                         onPageChanged = viewModel::setCurrentPage,
-                        onEnterEditMode = { viewModel.setEditMode(true) },
-                        onOpenFolder = { viewModel.openFolder(it) },
+                        onToggleEditMode = { viewModel.toggleEditMode() },
+                        onFolderClick = viewModel::openFolder,
                         onCloseFolder = viewModel::closeFolder,
                         onOpenSettings = { viewModel.setSettingsOpen(true) },
                         onCloseSettings = { viewModel.setSettingsOpen(false) },
+                        onShowSetupWizard = {
+                            viewModel.setSettingsOpen(false)
+                            viewModel.showSetupWizardAgain()
+                        },
                         onGridColumnsChange = { cols ->
                             val g = state.preferences.gridSpec
                             viewModel.updateGridSpec(g.copy(columns = cols))
@@ -104,10 +121,23 @@ class MainActivity : ComponentActivity() {
                         onIconShapeChange = viewModel::setIconShape,
                         onDynamicColorChange = viewModel::setDynamicColor,
                         onIconPackSelected = viewModel::setIconPack,
-                        onImportTheme = { importThemeFromAssets() },
+                        widgetHostManager = widgetHostManager,
                         onAddWidget = { addWidgetToHome(viewModel) },
                         onExitEditMode = { viewModel.setEditMode(false) },
                         onAddPage = { viewModel.addWorkspacePage() },
+                        onSelectItem = viewModel::selectWorkspaceItem,
+                        onMoveItemToCell = viewModel::moveSelectedItemToCell,
+                        onDragItemToCell = { itemId, col, row ->
+                            viewModel.dragItemToCell(itemId, col, row)
+                        },
+                        onRemoveSelected = viewModel::removeSelectedItem,
+                        selectedItemId = viewModel.selectedItemId,
+                        onImportThemeFile = { uri -> importThemeFromUri(uri) },
+                        onExportTheme = { exportThemeToClipboard() },
+                        onExportWorkspace = { exportWorkspaceToClipboard(viewModel) },
+                        onImportWorkspace = { uri -> importWorkspaceFromUri(viewModel, uri) },
+                        onImportPocoLauncher = { importFromPocoLauncher(viewModel) },
+                        onImportLauncherDatabase = { uri -> importLauncherDatabaseFromUri(viewModel, uri) },
                         getDrawerSections = { viewModel.getDrawerSections(it) },
                     )
                 }
@@ -117,7 +147,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        DefaultLauncherHelper.isDefaultLauncher(this)
+        // Status refresh for setup wizard is handled in LauncherSetupScreen via lifecycle.
     }
 
     override fun onActivityResult(
@@ -129,7 +159,7 @@ class MainActivity : ComponentActivity() {
         when (requestCode) {
             WidgetHostManager.REQUEST_BIND_APPWIDGET,
             WidgetHostManager.REQUEST_PICK_APPWIDGET,
-            -> widgetHostManager.onBindResult(resultCode, data)
+            -> widgetHostManager.onActivityResult(requestCode, resultCode, data)
         }
     }
 
@@ -148,17 +178,105 @@ class MainActivity : ComponentActivity() {
 
     private fun addWidgetToHome(viewModel: LauncherViewModel) {
         widgetHostManager.pickWidget(this) { widgetId, info ->
-            viewModel.addWidgetToWorkspace(
-                pageIndex = 0,
-                cellX = 0,
-                cellY = 2,
-                spanX = info.minWidth,
-                spanY = info.minHeight,
+            viewModel.addWidgetAtNextFreeCell(
                 appWidgetId = widgetId,
                 providerPackage = info.provider.packageName,
                 providerClass = info.provider.className,
             )
         }
+    }
+
+    private fun importThemeFromUri(uri: Uri) {
+        runCatching {
+            contentResolver.openInputStream(uri)?.use { stream ->
+                themeEngine.importThemeFromJson(stream)
+            }
+        }.onSuccess {
+            Toast.makeText(this, "Theme imported", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(this, "Theme import failed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun exportThemeToClipboard() {
+        val json = themeEngine.exportActiveThemeJson()
+        if (json == null) {
+            Toast.makeText(this, "Import a theme first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        copyToClipboard("mi-composed-theme.json", json)
+        Toast.makeText(this, "Theme JSON copied", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun exportWorkspaceToClipboard(viewModel: LauncherViewModel) {
+        viewModel.exportWorkspaceJson { json ->
+            copyToClipboard("mi-composed-workspace.json", json)
+            Toast.makeText(this, "Workspace backup copied", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun importWorkspaceFromUri(
+        viewModel: LauncherViewModel,
+        uri: Uri,
+    ) {
+        runCatching {
+            val text = contentResolver.openInputStream(uri)?.bufferedReader()?.readText() ?: return
+            viewModel.importLayoutFromAutoDetectedFile(text) { result ->
+                showLayoutImportToast(result)
+            }
+        }.onFailure {
+            Toast.makeText(this, "Could not read file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun importFromPocoLauncher(viewModel: LauncherViewModel) {
+        val xml = ExternalLauncherLayoutReader.exportLayoutXml(this)
+        if (xml == null) {
+            Toast.makeText(
+                this,
+                "Could not read POCO/MIUI layout. Set POCO as default home and try again, or import launcher.db.",
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        viewModel.importLayoutFromXml(xml) { result ->
+            showLayoutImportToast(result)
+        }
+    }
+
+    private fun importLauncherDatabaseFromUri(
+        viewModel: LauncherViewModel,
+        uri: Uri,
+    ) {
+        val dbPath =
+            LauncherDbArchiveExtractor.resolveDatabasePath(this, uri)
+                ?: run {
+                    Toast.makeText(
+                        this,
+                        "No launcher.db found in file",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return
+                }
+        viewModel.importLayoutFromDatabaseFile(dbPath) { result ->
+            showLayoutImportToast(result)
+        }
+    }
+
+    private fun showLayoutImportToast(result: LayoutImportResult) {
+        Toast.makeText(
+            this,
+            result.message,
+            if (result.success) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private fun copyToClipboard(
+        label: String,
+        text: String,
+    ) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 }
 
@@ -167,30 +285,57 @@ private fun LauncherRoot(
     state: com.micomposed.launcher.core.model.LauncherUiState,
     dockAlpha: Float,
     iconResolver: IconResolver,
+    widgetHostManager: WidgetHostManager,
+    selectedItemId: Long?,
     onSetDefaultLauncher: () -> Unit,
-    onCheckDefaultLauncher: () -> Boolean,
+    onOpenHomeSettings: () -> Unit,
+    onRefreshDefaultLauncherStatus: () -> Unit,
     onCompleteOnboarding: () -> Unit,
     onLaunchApp: (AppKey) -> Unit,
     onSwipeUp: () -> Unit,
+    onSwipeDown: () -> Unit,
+    onDoubleTap: () -> Unit,
     onDrawerDismiss: () -> Unit,
     onSearchQuery: (String) -> Unit,
     onPageChanged: (Int) -> Unit,
-    onEnterEditMode: () -> Unit,
-    onOpenFolder: (Long) -> Unit,
+    onToggleEditMode: () -> Unit,
+    onFolderClick: (Long) -> Unit,
     onCloseFolder: () -> Unit,
     onOpenSettings: () -> Unit,
     onCloseSettings: () -> Unit,
+    onShowSetupWizard: () -> Unit,
     onGridColumnsChange: (Int) -> Unit,
     onIconSizeChange: (Int) -> Unit,
     onIconShapeChange: (com.micomposed.launcher.core.model.IconShape) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onIconPackSelected: (String?) -> Unit,
-    onImportTheme: () -> Unit,
+    onImportThemeFile: (Uri) -> Unit,
+    onExportTheme: () -> Unit,
+    onExportWorkspace: () -> Unit,
+    onImportWorkspace: (Uri) -> Unit,
+    onImportPocoLauncher: () -> Unit,
+    onImportLauncherDatabase: (Uri) -> Unit,
     onAddWidget: () -> Unit,
     onExitEditMode: () -> Unit,
     onAddPage: () -> Unit,
+    onSelectItem: (Long) -> Unit,
+    onMoveItemToCell: (Int, Int) -> Unit,
+    onDragItemToCell: (Long, Int, Int) -> Unit,
+    onRemoveSelected: () -> Unit,
     getDrawerSections: (List<com.micomposed.launcher.core.model.LauncherAppInfo>) -> Map<Char, List<com.micomposed.launcher.core.model.LauncherAppInfo>>,
 ) {
+    val themeFilePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) onImportThemeFile(uri)
+        }
+    val workspaceFilePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) onImportWorkspace(uri)
+        }
+    val launcherDbFilePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) onImportLauncherDatabase(uri)
+        }
     val iconCache = remember { mutableStateMapOf<String, Drawable?>() }
 
     LaunchedEffect(state.allApps, state.preferences.activeIconPackPackage) {
@@ -202,7 +347,7 @@ private fun LauncherRoot(
     }
 
     LaunchedEffect(Unit) {
-        onCheckDefaultLauncher()
+        onRefreshDefaultLauncherStatus()
     }
 
     Box(
@@ -221,10 +366,12 @@ private fun LauncherRoot(
     ) {
         when {
             state.showOnboarding ->
-                OnboardingScreen(
-                    onSetDefaultLauncher = onSetDefaultLauncher,
-                    onContinue = onCompleteOnboarding,
+                LauncherSetupScreen(
                     isDefaultLauncher = state.isDefaultLauncher,
+                    onSetDefaultLauncher = onSetDefaultLauncher,
+                    onOpenHomeSettings = onOpenHomeSettings,
+                    onRefreshDefaultStatus = onRefreshDefaultLauncherStatus,
+                    onComplete = onCompleteOnboarding,
                 )
             state.isSettingsOpen ->
                 AppearanceSettingsScreen(
@@ -236,31 +383,52 @@ private fun LauncherRoot(
                     onIconShapeChange = onIconShapeChange,
                     onDynamicColorChange = onDynamicColorChange,
                     onIconPackSelected = onIconPackSelected,
-                    onImportThemeJson = onImportTheme,
-                    onExportThemeJson = {},
+                    onImportThemeJson = {
+                        themeFilePicker.launch(arrayOf("application/json", "text/*"))
+                    },
+                    onExportThemeJson = onExportTheme,
+                    onExportWorkspace = onExportWorkspace,
+                    onImportWorkspace = { workspaceFilePicker.launch(arrayOf("application/json", "text/*")) },
+                    onImportPocoLauncher = onImportPocoLauncher,
+                    onImportLauncherDatabase = {
+                        launcherDbFilePicker.launch(
+                            arrayOf(
+                                "application/octet-stream",
+                                "application/zip",
+                                "application/x-sqlite3",
+                                "*/*",
+                            ),
+                        )
+                    },
                     onAddHomePage = onAddPage,
+                    onShowSetupWizard = onShowSetupWizard,
                 )
             else ->
                 HomeScreen(
                     state = state,
                     dockAlpha = dockAlpha,
-                    resolveIcon = { iconResolver.resolveIcon(it) },
                     iconCache = iconCache,
+                    selectedItemId = selectedItemId,
+                    widgetViewFactory = { id -> widgetHostManager.createWidgetView(id) },
                     onAppClick = onLaunchApp,
-                    onAppLongClick = { item ->
-                        when (item) {
-                            is WorkspaceItem.FolderItem -> onOpenFolder(item.folderId)
-                            else -> onEnterEditMode()
-                        }
-                    },
+                    onFolderClick = onFolderClick,
                     onDockClick = onLaunchApp,
                     onSwipeUp = onSwipeUp,
+                    onSwipeDown = onSwipeDown,
+                    onDoubleTap = onDoubleTap,
                     onPageChanged = onPageChanged,
-                    onEnterEditMode = onEnterEditMode,
+                    onToggleEditMode = onToggleEditMode,
+                    onOpenSettings = onOpenSettings,
+                    onSelectItem = onSelectItem,
+                    onMoveItemToCell = onMoveItemToCell,
+                    onDragItemToCell = onDragItemToCell,
+                    onExitEditMode = onExitEditMode,
+                    onAddWidget = onAddWidget,
+                    onRemoveSelected = onRemoveSelected,
                 )
         }
 
-        if (!state.showOnboarding && !state.isSettingsOpen) {
+        if (!state.showOnboarding && !state.isSettingsOpen && !state.isEditMode) {
             FloatingActionButton(
                 onClick = onOpenSettings,
                 modifier =
@@ -269,35 +437,6 @@ private fun LauncherRoot(
                         .padding(top = 48.dp, end = 16.dp),
             ) {
                 Icon(Icons.Default.Settings, contentDescription = "Settings")
-            }
-            if (state.isEditMode) {
-                FloatingActionButton(
-                    onClick = onExitEditMode,
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 120.dp, end = 16.dp),
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = "Done editing")
-                }
-                FloatingActionButton(
-                    onClick = onAddPage,
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 16.dp, bottom = 120.dp),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add home page")
-                }
-                FloatingActionButton(
-                    onClick = onAddWidget,
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 16.dp, bottom = 120.dp),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add widget")
-                }
             }
         }
 

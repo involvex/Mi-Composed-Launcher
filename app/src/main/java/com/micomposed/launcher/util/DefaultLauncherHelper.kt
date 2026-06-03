@@ -26,6 +26,10 @@ object DefaultLauncherHelper {
                 return
             }
         }
+        openHomeSettings(activity)
+    }
+
+    fun openHomeSettings(activity: ComponentActivity) {
         activity.startActivity(
             Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )

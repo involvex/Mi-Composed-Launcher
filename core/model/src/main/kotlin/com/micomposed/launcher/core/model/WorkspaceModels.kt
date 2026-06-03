@@ -44,6 +44,7 @@ enum class ScrollEffect {
 enum class GestureAction {
     None,
     AppDrawer,
+    OpenSettings,
     NotificationShade,
     LockScreen,
 }
@@ -51,7 +52,7 @@ enum class GestureAction {
 @Serializable
 data class GestureMap(
     val swipeUp: GestureAction = GestureAction.AppDrawer,
-    val swipeDown: GestureAction = GestureAction.None,
+    val swipeDown: GestureAction = GestureAction.OpenSettings,
     val doubleTap: GestureAction = GestureAction.None,
 )
 

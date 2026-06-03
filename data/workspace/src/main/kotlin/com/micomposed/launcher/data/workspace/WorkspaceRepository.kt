@@ -1,11 +1,19 @@
 package com.micomposed.launcher.data.workspace
 
 import com.micomposed.launcher.core.model.AppKey
+import com.micomposed.launcher.core.model.BackupFolderApp
+import com.micomposed.launcher.core.model.BackupItem
+import com.micomposed.launcher.core.model.BackupPage
 import com.micomposed.launcher.core.model.DockSlot
 import com.micomposed.launcher.core.model.FolderContents
 import com.micomposed.launcher.core.model.LauncherAppInfo
+import com.micomposed.launcher.core.model.LayoutImportStats
+import com.micomposed.launcher.core.model.WorkspaceBackupV1
 import com.micomposed.launcher.core.model.WorkspaceItem
 import com.micomposed.launcher.core.model.WorkspacePage
+import com.micomposed.launcher.data.workspace.import.LauncherLayoutImporter
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import com.micomposed.launcher.data.workspace.local.FolderAppEntity
 import com.micomposed.launcher.data.workspace.local.PageEntity
 import com.micomposed.launcher.data.workspace.local.WorkspaceDao
@@ -27,6 +35,7 @@ class WorkspaceRepository
     constructor(
         private val dao: WorkspaceDao,
     ) {
+        private val json = Json { ignoreUnknownKeys = true }
         fun observeWorkspace(): Flow<WorkspaceSnapshot> =
             combine(
                 dao.observePages(),
@@ -111,6 +120,141 @@ class WorkspaceRepository
             cellY: Int,
         ) {
             dao.moveItem(itemId, pageIndex, cellX, cellY)
+        }
+
+        suspend fun moveItemToCell(
+            itemId: Long,
+            pageIndex: Int,
+            cellX: Int,
+            cellY: Int,
+        ) {
+            val moving = dao.getItemById(itemId) ?: return
+            val occupant = dao.getItemAtCell(pageIndex, cellX, cellY)
+            if (occupant == null || occupant.id == itemId) {
+                dao.moveItem(itemId, pageIndex, cellX, cellY)
+                return
+            }
+            dao.moveItem(occupant.id, moving.pageIndex, moving.cellX, moving.cellY)
+            dao.moveItem(itemId, pageIndex, cellX, cellY)
+        }
+
+        suspend fun findEmptyCell(
+            pageIndex: Int,
+            columns: Int,
+            rows: Int,
+        ): Pair<Int, Int>? {
+            val occupied =
+                dao.getHomeItemsForPage(pageIndex).map { it.cellX to it.cellY }.toSet()
+            for (y in 0 until rows) {
+                for (x in 0 until columns) {
+                    if (x to y !in occupied) return x to y
+                }
+            }
+            return null
+        }
+
+        suspend fun exportBackupJson(): String {
+            val backup =
+                WorkspaceBackupV1(
+                    pages = dao.getAllPages().map { BackupPage(it.pageIndex) },
+                    items =
+                        dao.getAllItems().map { entity ->
+                            BackupItem(
+                                pageIndex = entity.pageIndex,
+                                cellX = entity.cellX,
+                                cellY = entity.cellY,
+                                spanX = entity.spanX,
+                                spanY = entity.spanY,
+                                itemType = entity.itemType,
+                                packageName = entity.packageName,
+                                activityClassName = entity.activityClassName,
+                                folderId = entity.folderId,
+                                folderTitle = entity.folderTitle,
+                                appWidgetId = entity.appWidgetId,
+                                widgetProviderPackage = entity.widgetProviderPackage,
+                                widgetProviderClass = entity.widgetProviderClass,
+                                isDock = entity.isDock,
+                                dockIndex = entity.dockIndex,
+                            )
+                        },
+                    folderApps =
+                        dao.getAllFolderApps().map {
+                            BackupFolderApp(
+                                folderId = it.folderId,
+                                packageName = it.packageName,
+                                activityClassName = it.activityClassName,
+                                sortOrder = it.sortOrder,
+                            )
+                        },
+                )
+            return json.encodeToString(backup)
+        }
+
+        suspend fun importBackupJson(text: String): Result<Unit> =
+            runCatching {
+                applyBackup(json.decodeFromString(text))
+            }
+
+        suspend fun importLayoutFromJson(text: String): Result<LayoutImportStats> =
+            runCatching {
+                val (backup, stats) = LauncherLayoutImporter.fromJson(text)
+                applyBackup(backup)
+                stats
+            }
+
+        suspend fun importLayoutFromXml(xml: String): Result<LayoutImportStats> =
+            runCatching {
+                val (backup, stats) = LauncherLayoutImporter.fromXml(xml)
+                applyBackup(backup)
+                stats
+            }
+
+        suspend fun importLayoutFromDatabaseFile(dbPath: String): Result<LayoutImportStats> =
+            runCatching {
+                val (backup, stats) = LauncherLayoutImporter.fromDatabaseFile(dbPath)
+                applyBackup(backup)
+                stats
+            }
+
+        suspend fun importLayoutFromAutoDetectedText(text: String): Result<LayoutImportStats> =
+            runCatching {
+                val (backup, stats) = LauncherLayoutImporter.detectAndImportText(text)
+                applyBackup(backup)
+                stats
+            }
+
+        private suspend fun applyBackup(backup: WorkspaceBackupV1) {
+            val pages = backup.pages.map { PageEntity(it.pageIndex) }
+            val items =
+                backup.items.map { item ->
+                    WorkspaceItemEntity(
+                        pageIndex = item.pageIndex,
+                        cellX = item.cellX,
+                        cellY = item.cellY,
+                        spanX = item.spanX,
+                        spanY = item.spanY,
+                        itemType = item.itemType,
+                        packageName = item.packageName,
+                        activityClassName = item.activityClassName,
+                        folderId = item.folderId,
+                        folderTitle = item.folderTitle,
+                        appWidgetId = item.appWidgetId,
+                        widgetProviderPackage = item.widgetProviderPackage,
+                        widgetProviderClass = item.widgetProviderClass,
+                        isDock = item.isDock,
+                        dockIndex = item.dockIndex,
+                    )
+                }
+            val folderApps =
+                backup.folderApps.map {
+                    FolderAppEntity(
+                        folderId = it.folderId,
+                        packageName = it.packageName,
+                        activityClassName = it.activityClassName,
+                        sortOrder = it.sortOrder,
+                    )
+                }
+            dao.replaceWorkspace(pages, items, folderApps)
         }
 
         suspend fun pinToDock(

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -54,6 +55,11 @@ class ThemeEngine
 
         fun clearImportedTheme() {
             _activeTheme.value = null
+        }
+
+        fun exportActiveThemeJson(): String? {
+            val theme = _activeTheme.value ?: return null
+            return json.encodeToString(ThemePackV1.serializer(), theme)
         }
 
         @Composable
