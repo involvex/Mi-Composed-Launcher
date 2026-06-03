@@ -21,8 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.tooling.preview.Preview
 import com.micomposed.launcher.core.model.AppKey
+import com.micomposed.launcher.core.model.DockSlot
+import com.micomposed.launcher.core.model.LauncherAppInfo
 import com.micomposed.launcher.core.model.LauncherUiState
+import com.micomposed.launcher.core.model.WorkspaceItem
 import com.micomposed.launcher.core.model.WorkspacePage
 import com.micomposed.launcher.feature.home.components.DockAppUi
 import com.micomposed.launcher.feature.home.components.DockBar
@@ -193,5 +197,55 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
             )
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun HomeScreenPreview() {
+    val sampleAppKey = AppKey("com.example", "MainActivity")
+    val sampleAppInfo = LauncherAppInfo(sampleAppKey, "Example App", false)
+    val sampleWorkspaceItem = WorkspaceItem.AppItem(
+        id = 1L,
+        pageIndex = 0,
+        cellX = 0,
+        cellY = 0,
+        spanX = 1,
+        spanY = 1,
+        appKey = sampleAppKey,
+    )
+    val samplePage = WorkspacePage(0, listOf(sampleWorkspaceItem))
+    val sampleState =
+        LauncherUiState(
+            pages = listOf(samplePage),
+            allApps = listOf(sampleAppInfo),
+            dock = List(5) { i -> DockSlot(i, if (i == 0) sampleAppKey else null) },
+            isLoading = false,
+        )
+
+    MaterialTheme {
+        HomeScreen(
+            state = sampleState,
+            dockAlpha = 0.85f,
+            iconCache = emptyMap(),
+            selectedItemId = null,
+            widgetViewFactory = { null },
+            onAppClick = {},
+            onFolderClick = {},
+            onDockClick = {},
+            onSwipeUp = {},
+            onSwipeDown = {},
+            onDoubleTap = {},
+            onPageChanged = {},
+            onToggleEditMode = {},
+            onOpenSettings = {},
+            onSelectItem = {},
+            onDropAtCell = { _, _, _ -> },
+            onExitEditMode = {},
+            onAddWidget = {},
+            onRemoveSelected = {},
+            onCustomizeSelectedIcon = {},
+            canCustomizeSelectedIcon = false,
+        )
     }
 }

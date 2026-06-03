@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.micomposed.launcher.core.model.GridSpec
 import com.micomposed.launcher.core.model.IconShape
@@ -186,5 +187,27 @@ fun AppearanceSettingsScreen(
             )
             Text("· No ads in drawer or home\n· No news/minus-one feed\n· No analytics in base build\n· No network unless you enable backup later")
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun AppearanceSettingsScreenPreview() {
+    MaterialTheme {
+        AppearanceSettingsScreen(
+            preferences = LauncherPreferences(),
+            iconPacks = listOf(
+                IconPackInfo("com.example.icons1", "Example Icon Pack 1"),
+                IconPackInfo("com.example.icons2", "Example Icon Pack 2"),
+            ),
+            onBack = {},
+            onGridColumnsChange = {},
+            onIconSizeChange = {},
+            onIconShapeChange = {},
+            onDynamicColorChange = {},
+            onIconPackSelected = {},
+            onImportThemeJson = {},
+            onExportThemeJson = {},
+        )
     }
 }
