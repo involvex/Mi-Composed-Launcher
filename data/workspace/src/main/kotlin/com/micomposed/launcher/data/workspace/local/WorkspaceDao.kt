@@ -24,6 +24,33 @@ interface WorkspaceDao {
     @Query("SELECT COUNT(*) FROM folder_apps WHERE folderId = :folderId")
     suspend fun folderAppCount(folderId: Long): Int
 
+    @Query("SELECT * FROM folder_apps WHERE folderId = :folderId ORDER BY sortOrder")
+    suspend fun getFolderApps(folderId: Long): List<FolderAppEntity>
+
+    @Query(
+        """
+        SELECT * FROM workspace_items
+        WHERE isDock = 1 AND dockIndex = :dockIndex
+        LIMIT 1
+        """,
+    )
+    suspend fun getDockItemAtSlot(dockIndex: Int): WorkspaceItemEntity?
+
+    @Query("UPDATE workspace_items SET dockIndex = :dockIndex WHERE id = :id")
+    suspend fun updateDockIndex(
+        id: Long,
+        dockIndex: Int,
+    )
+
+    @Query("UPDATE workspace_items SET folderId = :folderId WHERE id = :id")
+    suspend fun updateFolderId(
+        id: Long,
+        folderId: Long,
+    )
+
+    @Query("SELECT * FROM workspace_items WHERE id = :folderItemId AND itemType = 'folder' LIMIT 1")
+    suspend fun getFolderItem(folderItemId: Long): WorkspaceItemEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPage(page: PageEntity)
 
@@ -44,6 +71,29 @@ interface WorkspaceDao {
 
     @Query("DELETE FROM workspace_pages")
     suspend fun clearPages()
+
+    @Query("DELETE FROM workspace_pages WHERE pageIndex = :pageIndex")
+    suspend fun deletePageByIndex(pageIndex: Int)
+
+    @Query("DELETE FROM workspace_items WHERE pageIndex = :pageIndex AND isDock = 0")
+    suspend fun deleteHomeItemsOnPage(pageIndex: Int)
+
+    @Query(
+        """
+        SELECT folderId FROM workspace_items
+        WHERE pageIndex = :pageIndex AND itemType = 'folder' AND folderId IS NOT NULL
+        """,
+    )
+    suspend fun getFolderIdsOnPage(pageIndex: Int): List<Long?>
+
+    @Query("DELETE FROM folder_apps WHERE folderId = :folderId")
+    suspend fun deleteFolderAppsById(folderId: Long)
+
+    @Query("UPDATE workspace_pages SET pageIndex = pageIndex - 1 WHERE pageIndex > :pageIndex")
+    suspend fun decrementPageIndicesAfter(pageIndex: Int)
+
+    @Query("UPDATE workspace_items SET pageIndex = pageIndex - 1 WHERE pageIndex > :pageIndex AND isDock = 0")
+    suspend fun decrementItemPageIndicesAfter(pageIndex: Int)
 
     @Query("UPDATE workspace_items SET pageIndex = :pageIndex, cellX = :cellX, cellY = :cellY WHERE id = :id")
     suspend fun moveItem(
@@ -81,6 +131,15 @@ interface WorkspaceDao {
         cellX: Int,
         cellY: Int,
     ): WorkspaceItemEntity?
+
+    @Transaction
+    suspend fun removePage(pageIndex: Int) {
+        getFolderIdsOnPage(pageIndex).filterNotNull().forEach { deleteFolderAppsById(it) }
+        deleteHomeItemsOnPage(pageIndex)
+        deletePageByIndex(pageIndex)
+        decrementPageIndicesAfter(pageIndex)
+        decrementItemPageIndicesAfter(pageIndex)
+    }
 
     @Transaction
     suspend fun replaceWorkspace(

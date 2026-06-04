@@ -48,6 +48,8 @@ class IconResolver
             iconOverrideStore.clearOverride(key.componentKey)
         }
 
+        suspend fun hasOverride(key: AppKey): Boolean = iconOverrideStore.getOverride(key.componentKey) != null
+
         fun discoverIconPacks(): List<IconPackInfo> = iconPackLoader.discoverInstalledPacks()
 
         private fun loadDefaultIcon(key: AppKey): Drawable? {

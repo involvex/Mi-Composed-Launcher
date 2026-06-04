@@ -57,6 +57,7 @@ fun WorkspaceCellGrid(
     onAppClick: (AppKey) -> Unit,
     onFolderClick: (Long) -> Unit,
     onToggleEditMode: () -> Unit,
+    onEmptyLongPress: () -> Unit = onToggleEditMode,
     onSelectItem: (Long) -> Unit,
     onDropAtCell: (Long, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -68,6 +69,8 @@ fun WorkspaceCellGrid(
     val cellHeightDp = (gridSpec.iconSizeDp + 24 + gridSpec.verticalSpacingDp).dp
     val cellWidthPx = with(density) { cellWidthDp.toPx() }
     val cellHeightPx = with(density) { cellHeightDp.toPx() }
+    val gridPadHorizontalPx = with(density) { 12.dp.toPx() }
+    val gridPadVerticalPx = with(density) { 8.dp.toPx() }
     val itemByCell = items.associateBy { it.cellY * columns + it.cellX }
     var gridMetrics by remember { mutableStateOf<GridLayoutMetrics?>(null) }
     var dragHighlightCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -127,8 +130,14 @@ fun WorkspaceCellGrid(
                                 dropTargetItem != null &&
                                 draggingItemId != null &&
                                 dropTargetItem.id != draggingItemId &&
-                                (dropTargetItem is WorkspaceItem.AppItem || dropTargetItem is WorkspaceItem.FolderItem) &&
-                                draggingItem is WorkspaceItem.AppItem
+                                when {
+                                    draggingItem is WorkspaceItem.AppItem ->
+                                        dropTargetItem is WorkspaceItem.AppItem ||
+                                            dropTargetItem is WorkspaceItem.FolderItem
+                                    draggingItem is WorkspaceItem.FolderItem ->
+                                        dropTargetItem is WorkspaceItem.FolderItem
+                                    else -> false
+                                }
                         Box(
                             modifier =
                                 Modifier
@@ -205,7 +214,11 @@ fun WorkspaceCellGrid(
                                             }
                                         } else if (isEditMode && item == null) {
                                             Modifier.pointerInput(Unit) {
-                                                detectTapGestures(onLongPress = { onToggleEditMode() })
+                                                detectTapGestures(onLongPress = { onEmptyLongPress() })
+                                            }
+                                        } else if (!isEditMode && item == null) {
+                                            Modifier.pointerInput(Unit) {
+                                                detectTapGestures(onLongPress = { onEmptyLongPress() })
                                             }
                                         } else if (!isEditMode) {
                                             Modifier.pointerInput(item?.id) {
@@ -268,8 +281,18 @@ fun WorkspaceCellGrid(
                     Modifier
                         .offset {
                             IntOffset(
-                                (dragOriginCol * cellWidthPx + dragOffset.x - cellWidthPx / 2f).roundToInt(),
-                                (dragOriginRow * cellHeightPx + dragOffset.y - cellHeightPx / 2f).roundToInt(),
+                                (
+                                    gridPadHorizontalPx +
+                                        dragOriginCol * cellWidthPx +
+                                        dragOffset.x -
+                                        cellWidthPx / 2f
+                                ).roundToInt(),
+                                (
+                                    gridPadVerticalPx +
+                                        dragOriginRow * cellHeightPx +
+                                        dragOffset.y -
+                                        cellHeightPx / 2f
+                                ).roundToInt(),
                             )
                         }
                         .align(Alignment.TopStart),

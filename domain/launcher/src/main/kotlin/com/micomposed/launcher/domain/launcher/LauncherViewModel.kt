@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.micomposed.launcher.core.datastore.LauncherPreferencesStore
 import com.micomposed.launcher.core.model.AppKey
 import com.micomposed.launcher.core.model.FolderContents
+import com.micomposed.launcher.core.model.GestureAction
+import com.micomposed.launcher.core.model.GestureMap
 import com.micomposed.launcher.core.model.GridSpec
 import com.micomposed.launcher.core.model.IconShape
 import com.micomposed.launcher.core.model.LauncherAppInfo
@@ -119,9 +121,69 @@ class LauncherViewModel
             manualState.update { flags ->
                 if (flags.isEditMode) {
                     flags.copy(isEditMode = false, selectedItemId = null)
-                } else {
+                } else if (!uiState.value.preferences.lockHomeLayout) {
                     flags.copy(isEditMode = true)
+                } else {
+                    flags
                 }
+            }
+        }
+
+        fun enterEditModeForced() {
+            setEditMode(true)
+        }
+
+        fun handleDoubleTap() {
+            val prefs = uiState.value.preferences
+            when (prefs.gestureMap.doubleTap) {
+                GestureAction.LockHomeLayout ->
+                    viewModelScope.launch {
+                        preferencesStore.setLockHomeLayout(!prefs.lockHomeLayout)
+                    }
+                GestureAction.OpenSettings -> setSettingsOpen(true)
+                GestureAction.None -> Unit
+                else -> toggleEditMode()
+            }
+        }
+
+        fun setGestureMap(gestureMap: GestureMap) {
+            viewModelScope.launch { preferencesStore.setGestureMap(gestureMap) }
+        }
+
+        fun setSwipeDownAction(action: GestureAction) {
+            val map = uiState.value.preferences.gestureMap.copy(swipeDown = action)
+            setGestureMap(map)
+        }
+
+        fun setLockHomeLayout(locked: Boolean) {
+            viewModelScope.launch { preferencesStore.setLockHomeLayout(locked) }
+        }
+
+        fun setFillUninstalledCells(enabled: Boolean) {
+            viewModelScope.launch { preferencesStore.setFillUninstalledCells(enabled) }
+        }
+
+        fun removeWorkspacePage(
+            pageIndex: Int,
+            onResult: (Boolean) -> Unit,
+        ) {
+            viewModelScope.launch {
+                val ok = workspaceRepository.removePage(pageIndex)
+                if (ok) {
+                    val pageCount = workspaceRepository.observeWorkspace().first().pages.size
+                    val maxIndex = (pageCount - 1).coerceAtLeast(0)
+                    manualState.update { flags ->
+                        val newIndex =
+                            when {
+                                flags.currentPageIndex > pageIndex -> flags.currentPageIndex - 1
+                                flags.currentPageIndex == pageIndex ->
+                                    pageIndex.coerceAtMost(maxIndex)
+                                else -> flags.currentPageIndex
+                            }.coerceIn(0, maxIndex)
+                        flags.copy(currentPageIndex = newIndex, isEditMode = false, selectedItemId = null)
+                    }
+                }
+                onResult(ok)
             }
         }
 
@@ -143,15 +205,13 @@ class LauncherViewModel
             manualState.update { it.copy(selectedItemId = itemId) }
         }
 
-        fun moveSelectedItemToCell(
-            cellX: Int,
-            cellY: Int,
+        fun moveDockItem(
+            itemId: Long,
+            targetSlotIndex: Int,
         ) {
-            val itemId = manualState.value.selectedItemId ?: return
-            val pageIndex = manualState.value.currentPageIndex
+            if (uiState.value.preferences.lockHomeLayout) return
             viewModelScope.launch {
-                workspaceRepository.moveItemToCell(itemId, pageIndex, cellX, cellY)
-                manualState.update { it.copy(selectedItemId = null) }
+                workspaceRepository.moveDockItem(itemId, targetSlotIndex)
             }
         }
 
@@ -232,6 +292,7 @@ class LauncherViewModel
             cellX: Int,
             cellY: Int,
         ) {
+            if (uiState.value.preferences.lockHomeLayout) return
             val pageIndex = manualState.value.currentPageIndex
             viewModelScope.launch {
                 workspaceRepository.dropItemAtCell(itemId, pageIndex, cellX, cellY)
@@ -263,6 +324,23 @@ class LauncherViewModel
             }
             viewModelScope.launch {
                 iconResolver.setOverride(key, uri)
+                onDone(true)
+            }
+        }
+
+        suspend fun selectedAppHasIconOverride(): Boolean {
+            val key = findSelectedAppKey() ?: return false
+            return iconResolver.hasOverride(key)
+        }
+
+        fun clearIconOverrideForSelected(onDone: (Boolean) -> Unit) {
+            val key = findSelectedAppKey()
+            if (key == null) {
+                onDone(false)
+                return
+            }
+            viewModelScope.launch {
+                iconResolver.clearOverride(key)
                 onDone(true)
             }
         }

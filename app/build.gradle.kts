@@ -11,12 +11,15 @@ android {
 
     defaultConfig {
         applicationId = "com.micomposed.launcher"
-        minSdk = 28
+        minSdk = 33
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        signingConfig = signingConfigs.getByName("debug")
+        proguardFiles("proguard-rules.pro")
+        resourceConfigurations += setOf()
     }
 
     buildTypes {

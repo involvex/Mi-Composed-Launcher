@@ -46,14 +46,21 @@ Place a `theme.json` matching `ThemePackV1` (see `app/src/main/assets/themes/def
 
 ## Edit mode (home screen)
 
-1. Long-press the home screen → edit mode.
-2. Tap an icon to select it, then tap an empty cell to move (swap if occupied).
-3. Use the delete FAB to remove the selected icon.
-4. Use **+** FABs to add a page or pick a widget.
+1. Long-press empty space (or double-tap) → edit mode.
+2. **Drag** icons to move; a floating preview follows your finger.
+3. **Drop one app on another** → creates a folder; drop on a folder → adds the app inside.
+4. **Drag dock icons** in edit mode to reorder slots.
+5. Toolbar: **Icon** (photo picker override), **Reset** (clear override), **Remove**, **Widget**, **Done**.
 
-## Backup
+## Wallpaper & themes
 
-**Settings → Appearance** can export/import workspace layout JSON and copy theme JSON to the clipboard.
+- **Settings → Appearance → Choose wallpaper** uses the system photo picker on Android 13+ (no broad storage permission).
+- **Import theme pack (.zip)** unpacks `theme.json` plus optional `wallpaper.png` / assets into app storage.
+- **Import theme.json** for color-only packs.
+
+## Backup & migration
+
+**Settings → Appearance** can export/import Mi-Composed layout JSON, try POCO/MIUI XML import (often blocked), import MIUI local backup `Systemlauncher(com.miui.home).bak` (no standalone `.db` in `MIUI/backup/AllBackup/`), and copy theme JSON to the clipboard.
 
 ## Project structure
 

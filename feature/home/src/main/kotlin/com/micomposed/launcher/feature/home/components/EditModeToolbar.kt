@@ -26,11 +26,13 @@ import androidx.compose.ui.unit.dp
 fun EditModeToolbar(
     hasSelection: Boolean,
     canCustomizeIcon: Boolean,
+    canClearIconOverride: Boolean,
     onOpenSettings: () -> Unit,
     onDone: () -> Unit,
     onAddWidget: () -> Unit,
     onRemove: () -> Unit,
     onCustomizeIcon: () -> Unit,
+    onClearIconOverride: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -64,6 +66,12 @@ fun EditModeToolbar(
                                 Icon(Icons.Default.Edit, contentDescription = null)
                             },
                         )
+                        if (canClearIconOverride) {
+                            AssistChip(
+                                onClick = onClearIconOverride,
+                                label = { Text("Reset") },
+                            )
+                        }
                     }
                     AssistChip(
                         onClick = onRemove,

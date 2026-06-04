@@ -26,9 +26,9 @@ object ThemeZipImporter {
                 var entry = zip.nextEntry
                 while (entry != null) {
                     if (!entry.isDirectory) {
-                        val outFile = File(stagingDir, entry.name)
-                        outFile.parentFile?.mkdirs()
-                        outFile.outputStream().use { zip.copyTo(it) }
+                        val safeFile = resolveSafeOutputFile(stagingDir, entry.name)
+                        safeFile.parentFile?.mkdirs()
+                        safeFile.outputStream().use { zip.copyTo(it) }
                     }
                     entry = zip.nextEntry
                 }
@@ -54,6 +54,23 @@ object ThemeZipImporter {
             stagingDir.deleteRecursively()
             throw e
         }
+    }
+
+    private fun resolveSafeOutputFile(
+        stagingDir: File,
+        entryName: String,
+    ): File {
+        val normalized = entryName.replace('\\', '/')
+        if (normalized.contains("..")) {
+            throw IllegalArgumentException("Unsafe zip entry: $entryName")
+        }
+        val outFile = File(stagingDir, normalized)
+        val stagingPath = stagingDir.canonicalFile
+        val outPath = outFile.canonicalFile
+        if (!outPath.path.startsWith(stagingPath.path + File.separator) && outPath != stagingPath) {
+            throw IllegalArgumentException("Zip entry escapes staging directory: $entryName")
+        }
+        return outFile
     }
 
     private fun findThemeJson(dir: File): File? {

@@ -33,8 +33,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -52,7 +54,10 @@ import com.micomposed.launcher.feature.folder.FolderSheet
 import com.micomposed.launcher.feature.home.HomeScreen
 import com.micomposed.launcher.feature.home.components.WallpaperBackground
 import com.micomposed.launcher.feature.onboarding.LauncherSetupScreen
-import com.micomposed.launcher.feature.settings.AppearanceSettingsScreen
+import android.appwidget.AppWidgetProviderInfo
+import com.micomposed.launcher.feature.settings.SettingsHostCallbacks
+import com.micomposed.launcher.feature.settings.SettingsNavHost
+import com.micomposed.launcher.util.SystemNavigationHelper
 import com.micomposed.launcher.core.model.LayoutImportResult
 import com.micomposed.launcher.util.DefaultLauncherHelper
 import com.micomposed.launcher.util.ExternalLauncherLayoutReader
@@ -106,7 +111,7 @@ class MainActivity : ComponentActivity() {
                         onLaunchApp = viewModel::launchApp,
                         onSwipeUp = { viewModel.setDrawerOpen(true) },
                         onSwipeDown = { viewModel.setSettingsOpen(true) },
-                        onDoubleTap = { viewModel.toggleEditMode() },
+                        onDoubleTap = { viewModel.handleDoubleTap() },
                         onDrawerDismiss = { viewModel.setDrawerOpen(false) },
                         onSearchQuery = viewModel::setSearchQuery,
                         onPageChanged = viewModel::setCurrentPage,
@@ -134,8 +139,20 @@ class MainActivity : ComponentActivity() {
                         onAddWidget = { addWidgetToHome(viewModel) },
                         onExitEditMode = { viewModel.setEditMode(false) },
                         onAddPage = { viewModel.addWorkspacePage() },
+                        onEnterEditModeForced = { viewModel.enterEditModeForced() },
+                        onRemovePage = { pageIndex ->
+                            viewModel.removeWorkspacePage(pageIndex) { ok ->
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    if (ok) "Home screen removed" else "Cannot remove the only page",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        onWidgetProviderPicked = { info -> bindWidgetToHome(viewModel, info) },
                         onSelectItem = viewModel::selectWorkspaceItem,
                         onDropAtCell = viewModel::dropItemAtCell,
+                        onMoveDockItem = viewModel::moveDockItem,
                         onRemoveSelected = viewModel::removeSelectedItem,
                         selectedItemId = viewModel.selectedItemId,
                         onImportThemeFile = { uri -> importThemeFromUri(viewModel, uri) },
@@ -147,7 +164,7 @@ class MainActivity : ComponentActivity() {
                         onImportWorkspace = { uri -> importWorkspaceFromUri(viewModel, uri) },
                         onImportPocoLauncher = { importFromPocoLauncher(viewModel) },
                         onImportLauncherDatabase = { uri -> importLauncherDatabaseFromUri(viewModel, uri) },
-                        getDrawerSections = { viewModel.getDrawerSections(it) },
+                       getDrawerSections = { viewModel.getDrawerSections(it) },
                     )
                 }
             }
@@ -187,12 +204,29 @@ class MainActivity : ComponentActivity() {
 
     private fun addWidgetToHome(viewModel: LauncherViewModel) {
         widgetHostManager.pickWidget(this) { widgetId, info ->
-            viewModel.addWidgetAtNextFreeCell(
-                appWidgetId = widgetId,
-                providerPackage = info.provider.packageName,
-                providerClass = info.provider.className,
-            )
+            placeWidgetOnHome(viewModel, widgetId, info)
         }
+    }
+
+    private fun bindWidgetToHome(
+        viewModel: LauncherViewModel,
+        info: AppWidgetProviderInfo,
+    ) {
+        widgetHostManager.bindWidget(this, info) { widgetId, bound ->
+            placeWidgetOnHome(viewModel, widgetId, bound)
+        }
+    }
+
+    private fun placeWidgetOnHome(
+        viewModel: LauncherViewModel,
+        widgetId: Int,
+        info: AppWidgetProviderInfo,
+    ) {
+        viewModel.addWidgetAtNextFreeCell(
+            appWidgetId = widgetId,
+            providerPackage = info.provider.packageName,
+            providerClass = info.provider.className,
+        )
     }
 
     private fun importThemeFromUri(
@@ -286,8 +320,10 @@ class MainActivity : ComponentActivity() {
                         ExternalLauncherLayoutReader.ExportResult.Failure.Reason.NO_MIUI_LAUNCHER_INSTALLED ->
                             "POCO/MIUI launcher is not installed. Use Import launcher database (.db) instead."
                         ExternalLauncherLayoutReader.ExportResult.Failure.Reason.EXPORT_NOT_AVAILABLE ->
-                            "POCO/MIUI did not expose layout XML (often blocked for third-party apps). " +
-                                "Use Import launcher database from MIUI backup or a copied launcher.db."
+                            "POCO/MIUI blocks layout XML export to other apps. " +
+                                "Use Settings → Import launcher backup and pick " +
+                                "Systemlauncher(com.miui.home).bak from MIUI/backup/AllBackup/ " +
+                                "(not a .db file)."
                     }
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show()
             }
@@ -298,12 +334,13 @@ class MainActivity : ComponentActivity() {
         viewModel: LauncherViewModel,
         uri: Uri,
     ) {
+        val outcome = LauncherDbArchiveExtractor.resolve(this, uri)
         val dbPath =
-            LauncherDbArchiveExtractor.resolveDatabasePath(this, uri)
+            outcome.databasePath
                 ?: run {
                     Toast.makeText(
                         this,
-                        "No launcher.db found in file",
+                        outcome.failureHint ?: "No launcher layout database found in file",
                         Toast.LENGTH_LONG,
                     ).show()
                     return
@@ -373,8 +410,12 @@ private fun LauncherRoot(
     onAddWidget: () -> Unit,
     onExitEditMode: () -> Unit,
     onAddPage: () -> Unit,
+    onWidgetProviderPicked: (AppWidgetProviderInfo) -> Unit,
+    onEnterEditModeForced: () -> Unit,
+    onRemovePage: (Int) -> Unit,
     onSelectItem: (Long) -> Unit,
     onDropAtCell: (Long, Int, Int) -> Unit,
+    onMoveDockItem: (Long, Int) -> Unit,
     onRemoveSelected: () -> Unit,
     getDrawerSections: (List<com.micomposed.launcher.core.model.LauncherAppInfo>) -> Map<Char, List<com.micomposed.launcher.core.model.LauncherAppInfo>>,
 ) {
@@ -415,6 +456,10 @@ private fun LauncherRoot(
         remember(selectedItemId, state.pages) {
             viewModel.findSelectedAppKey() != null
         }
+    var canClearIconOverride by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedItemId) {
+        canClearIconOverride = viewModel.selectedAppHasIconOverride()
+    }
     val workspaceFilePicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) onImportWorkspace(uri)
@@ -450,49 +495,71 @@ private fun LauncherRoot(
                     onRefreshDefaultStatus = onRefreshDefaultLauncherStatus,
                     onComplete = onCompleteOnboarding,
                 )
-            state.isSettingsOpen ->
-                AppearanceSettingsScreen(
+            state.isSettingsOpen -> {
+                val context = LocalContext.current
+                SettingsNavHost(
                     preferences = state.preferences,
                     iconPacks = iconResolver.discoverIconPacks(),
-                    onBack = onCloseSettings,
-                    onGridColumnsChange = onGridColumnsChange,
-                    onIconSizeChange = onIconSizeChange,
-                    onIconShapeChange = onIconShapeChange,
-                    onDynamicColorChange = onDynamicColorChange,
-                    onIconPackSelected = onIconPackSelected,
-                    onImportThemeJson = {
-                        themeJsonPicker.launch(arrayOf("application/json", "text/*"))
-                    },
-                    onImportThemeZip = {
-                        themeZipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed"))
-                    },
-                    onPickWallpaper = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            pickWallpaperModern.launch(
-                                PickVisualMediaRequest(PickVisualMedia.ImageOnly),
-                            )
-                        } else {
-                            pickWallpaperLegacy.launch(arrayOf("image/*"))
-                        }
-                    },
-                    onClearWallpaper = onClearWallpaper,
-                    onExportThemeJson = onExportTheme,
-                    onExportWorkspace = onExportWorkspace,
-                    onImportWorkspace = { workspaceFilePicker.launch(arrayOf("application/json", "text/*")) },
-                    onImportPocoLauncher = onImportPocoLauncher,
-                    onImportLauncherDatabase = {
-                        launcherDbFilePicker.launch(
-                            arrayOf(
-                                "application/octet-stream",
-                                "application/zip",
-                                "application/x-sqlite3",
-                                "*/*",
-                            ),
-                        )
-                    },
-                    onAddHomePage = onAddPage,
-                    onShowSetupWizard = onShowSetupWizard,
+                    pocoXmlExportAvailable = ExternalLauncherLayoutReader.hasExportProvider(context),
+                    systemUsesGestures = SystemNavigationHelper.isGestureNavigationLikely(context),
+                    callbacks =
+                        SettingsHostCallbacks(
+                            onCloseSettings = onCloseSettings,
+                            onShowSetupWizard = onShowSetupWizard,
+                            onGridColumnsChange = onGridColumnsChange,
+                            onGridRowsChange = { rows ->
+                                val g = state.preferences.gridSpec
+                                viewModel.updateGridSpec(g.copy(rows = rows))
+                            },
+                            onIconSizeChange = onIconSizeChange,
+                            onShowLabelsChange = { show ->
+                                val g = state.preferences.gridSpec
+                                viewModel.updateGridSpec(g.copy(showLabels = show))
+                            },
+                            onLockHomeLayoutChange = viewModel::setLockHomeLayout,
+                            onFillUninstalledCellsChange = viewModel::setFillUninstalledCells,
+                            onSwipeDownActionChange = viewModel::setSwipeDownAction,
+                            onGestureMapChange = viewModel::setGestureMap,
+                            onIconShapeChange = onIconShapeChange,
+                            onDynamicColorChange = onDynamicColorChange,
+                            onIconPackSelected = onIconPackSelected,
+                            onImportThemeJson = {
+                                themeJsonPicker.launch(arrayOf("application/json", "text/*"))
+                            },
+                            onImportThemeZip = {
+                                themeZipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed"))
+                            },
+                            onPickWallpaper = {
+                                pickWallpaperModern.launch(
+                                    PickVisualMediaRequest(PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            onClearWallpaper = onClearWallpaper,
+                            onExportThemeJson = onExportTheme,
+                            onExportWorkspace = onExportWorkspace,
+                            onImportWorkspace = {
+                                workspaceFilePicker.launch(arrayOf("application/json", "text/*"))
+                            },
+                            onImportPocoLauncher = onImportPocoLauncher,
+                            onImportLauncherDatabase = {
+                                launcherDbFilePicker.launch(
+                                    arrayOf(
+                                        "application/octet-stream",
+                                        "application/zip",
+                                        "application/x-sqlite3",
+                                        "*/*",
+                                    ),
+                                )
+                            },
+                            onAddHomePage = onAddPage,
+                            onOpenSystemNavigation = {
+                                SystemNavigationHelper.openSystemNavigationSettings(
+                                    context as ComponentActivity,
+                                )
+                            },
+                        ),
                 )
+            }
             else ->
                 HomeScreen(
                     state = state,
@@ -508,9 +575,15 @@ private fun LauncherRoot(
                     onDoubleTap = onDoubleTap,
                     onPageChanged = onPageChanged,
                     onToggleEditMode = onToggleEditMode,
+                    onEnterEditModeForced = onEnterEditModeForced,
+                    onAddPage = onAddPage,
+                    onRemovePage = onRemovePage,
+                    onSetDefaultLauncher = onSetDefaultLauncher,
+                    onWidgetProviderPicked = onWidgetProviderPicked,
                     onOpenSettings = onOpenSettings,
                     onSelectItem = onSelectItem,
                     onDropAtCell = onDropAtCell,
+                    onMoveDockItem = onMoveDockItem,
                     onExitEditMode = onExitEditMode,
                     onAddWidget = onAddWidget,
                     onRemoveSelected = onRemoveSelected,
@@ -518,6 +591,22 @@ private fun LauncherRoot(
                         pickIconImage.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                     },
                     canCustomizeSelectedIcon = canCustomizeSelectedIcon,
+                    canClearIconOverride = canClearIconOverride,
+                    onClearIconOverride = {
+                        viewModel.clearIconOverrideForSelected { ok ->
+                            if (ok) {
+                                viewModel.findSelectedAppKey()?.let { key ->
+                                    iconCache.remove(key.componentKey)
+                                    scope.launch {
+                                        iconCache[key.componentKey] = iconResolver.resolveIcon(key)
+                                    }
+                                }
+                                scope.launch {
+                                    canClearIconOverride = viewModel.selectedAppHasIconOverride()
+                                }
+                            }
+                        }
+                    },
                 )
         }
 

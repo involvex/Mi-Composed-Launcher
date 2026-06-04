@@ -2,70 +2,43 @@ package com.micomposed.launcher.util
 
 import android.content.Context
 import android.net.Uri
+import com.micomposed.launcher.data.workspace.import.LauncherDatabaseFileResolver
 import java.io.File
-import java.util.zip.ZipInputStream
 
 object LauncherDbArchiveExtractor {
+    data class ResolveOutcome(
+        val databasePath: String?,
+        val failureHint: String?,
+    )
+
     fun resolveDatabasePath(
         context: Context,
         uri: Uri,
-    ): String? {
-        val name = queryDisplayName(context, uri)?.lowercase() ?: ""
+    ): String? = resolve(context, uri).databasePath
+
+    fun resolve(
+        context: Context,
+        uri: Uri,
+    ): ResolveOutcome {
         val cacheDir = File(context.cacheDir, "layout-import").apply { mkdirs() }
-        return when {
-            name.endsWith(".db") -> copyToCache(context, uri, File(cacheDir, "launcher-import.db"))?.absolutePath
-            name.endsWith(".zip") || name.endsWith(".bak") ->
-                extractLauncherDbFromZip(context, uri, cacheDir)?.absolutePath
-            else -> {
-                val copied = copyToCache(context, uri, File(cacheDir, "launcher-import.bin"))
-                when {
-                    copied != null && isSqliteFile(copied) -> copied.absolutePath
-                    else -> extractLauncherDbFromZip(context, uri, cacheDir)?.absolutePath
+        val displayName = queryDisplayName(context, uri) ?: "import.bin"
+        val sourceFile = File(cacheDir, "source-$displayName")
+        val copied =
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    sourceFile.outputStream().use { output -> input.copyTo(output) }
                 }
-            }
+                sourceFile.takeIf { it.exists() && it.length() > 0 }
+            }.getOrNull()
+        if (copied == null) {
+            return ResolveOutcome(null, "Could not read the selected file.")
         }
+        val result = LauncherDatabaseFileResolver.resolveFromFile(copied, File(cacheDir, "work"))
+        return ResolveOutcome(
+            databasePath = result.databaseFile?.absolutePath,
+            failureHint = result.failureHint,
+        )
     }
-
-    private fun copyToCache(
-        context: Context,
-        uri: Uri,
-        dest: File,
-    ): File? =
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
-            }
-            dest.takeIf { it.exists() && it.length() > 0 }
-        }.getOrNull()
-
-    private fun extractLauncherDbFromZip(
-        context: Context,
-        uri: Uri,
-        cacheDir: File,
-    ): File? =
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.use { raw ->
-                ZipInputStream(raw).use { zip ->
-                    var entry = zip.nextEntry
-                    while (entry != null) {
-                        if (!entry.isDirectory && entry.name.endsWith(".db", ignoreCase = true)) {
-                            val outFile = File(cacheDir, "launcher-import.db")
-                            outFile.outputStream().use { zip.copyTo(it) }
-                            return@runCatching outFile.takeIf { it.length() > 0 }
-                        }
-                        entry = zip.nextEntry
-                    }
-                }
-            }
-            null
-        }.getOrNull()
-
-    private fun isSqliteFile(file: File): Boolean =
-        file.inputStream().use { stream ->
-            val header = ByteArray(16)
-            val read = stream.read(header)
-            read >= 15 && String(header, 0, 15) == "SQLite format 3"
-        }
 
     private fun queryDisplayName(
         context: Context,

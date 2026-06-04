@@ -1,6 +1,7 @@
 package com.micomposed.launcher.feature.home
 
 import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetProviderInfo
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -12,10 +13,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,6 +39,8 @@ import com.micomposed.launcher.feature.home.components.DockAppUi
 import com.micomposed.launcher.feature.home.components.DockBar
 import com.micomposed.launcher.feature.home.components.EditModeToolbar
 import com.micomposed.launcher.feature.home.components.PageIndicatorDots
+import com.micomposed.launcher.feature.home.components.WidgetPickerBottomSheet
+import com.micomposed.launcher.feature.home.components.WorkspaceActionsSheet
 import com.micomposed.launcher.feature.home.components.WorkspaceCellGrid
 import com.micomposed.launcher.feature.home.gesture.homeScreenGestures
 
@@ -59,8 +68,19 @@ fun HomeScreen(
     onRemoveSelected: () -> Unit,
     onCustomizeSelectedIcon: () -> Unit,
     canCustomizeSelectedIcon: Boolean,
+    onMoveDockItem: (Long, Int) -> Unit,
+    onAddPage: () -> Unit = {},
+    onRemovePage: (Int) -> Unit = {},
+    onSetDefaultLauncher: () -> Unit = {},
+    onEnterEditModeForced: () -> Unit = onToggleEditMode,
+    onWidgetProviderPicked: (AppWidgetProviderInfo) -> Unit = {},
+    canClearIconOverride: Boolean = false,
+    onClearIconOverride: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var showWorkspaceActions by remember { mutableStateOf(false) }
+    var showWidgetPicker by remember { mutableStateOf(false) }
+    var confirmRemovePage by remember { mutableStateOf<Int?>(null) }
     val pages = state.pages.ifEmpty { listOf(WorkspacePage(0, emptyList())) }
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val appTitles = state.allApps.associate { it.key.componentKey to it.title }
@@ -88,11 +108,13 @@ fun HomeScreen(
                 EditModeToolbar(
                     hasSelection = selectedItemId != null,
                     canCustomizeIcon = canCustomizeSelectedIcon,
+                    canClearIconOverride = canClearIconOverride,
                     onOpenSettings = onOpenSettings,
                     onDone = onExitEditMode,
-                    onAddWidget = onAddWidget,
+                    onAddWidget = { showWidgetPicker = true },
                     onRemove = onRemoveSelected,
                     onCustomizeIcon = onCustomizeSelectedIcon,
+                    onClearIconOverride = onClearIconOverride,
                 )
             }
 
@@ -110,7 +132,7 @@ fun HomeScreen(
                             .then(
                                 if (showEmptyHint) {
                                     Modifier.pointerInput(Unit) {
-                                        detectTapGestures(onLongPress = { onToggleEditMode() })
+                                        detectTapGestures(onLongPress = { showWorkspaceActions = true })
                                     }
                                 } else {
                                     Modifier
@@ -119,7 +141,7 @@ fun HomeScreen(
                 ) {
                     if (showEmptyHint) {
                         Text(
-                            text = "Long-press empty space to customize",
+                            text = "Long-press empty space for options",
                             modifier = Modifier.align(Alignment.Center),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
@@ -137,6 +159,7 @@ fun HomeScreen(
                         onAppClick = onAppClick,
                         onFolderClick = onFolderClick,
                         onToggleEditMode = onToggleEditMode,
+                        onEmptyLongPress = { showWorkspaceActions = true },
                         onSelectItem = onSelectItem,
                         onDropAtCell = onDropAtCell,
                         modifier = Modifier.fillMaxSize(),
@@ -178,16 +201,85 @@ fun HomeScreen(
                 isEditMode = state.isEditMode,
                 onAppClick = { slot -> slot.appKey?.let(onDockClick) },
                 onAppLongClick = { onToggleEditMode() },
+                onMoveDockItem = onMoveDockItem,
             )
         }
+
+        WorkspaceActionsSheet(
+            visible = showWorkspaceActions,
+            pageCount = pages.size,
+            currentPageIndex = pagerState.currentPage,
+            isDefaultLauncher = state.isDefaultLauncher,
+            onDismiss = { showWorkspaceActions = false },
+            onCustomize = {
+                showWorkspaceActions = false
+                onEnterEditModeForced()
+            },
+            onAddHomeScreen = {
+                showWorkspaceActions = false
+                onAddPage()
+            },
+            onRemoveHomeScreen = {
+                showWorkspaceActions = false
+                confirmRemovePage = pagerState.currentPage
+            },
+            onAddWidget = {
+                showWorkspaceActions = false
+                showWidgetPicker = true
+            },
+            onOpenSettings = {
+                showWorkspaceActions = false
+                onOpenSettings()
+            },
+            onSetDefaultLauncher = {
+                showWorkspaceActions = false
+                onSetDefaultLauncher()
+            },
+        )
+
+        confirmRemovePage?.let { pageIndex ->
+            AlertDialog(
+                onDismissRequest = { confirmRemovePage = null },
+                title = { Text("Remove home screen?") },
+                text = { Text("Apps on page ${pageIndex + 1} will be removed from the workspace.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onRemovePage(pageIndex)
+                            confirmRemovePage = null
+                        },
+                    ) {
+                        Text("Remove")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmRemovePage = null }) {
+                        Text("Cancel")
+                    }
+                },
+            )
+        }
+
+        WidgetPickerBottomSheet(
+            visible = showWidgetPicker,
+            onDismiss = { showWidgetPicker = false },
+            onWidgetSelected = { info ->
+                showWidgetPicker = false
+                onWidgetProviderPicked(info)
+            },
+            onUseSystemPicker = {
+                showWidgetPicker = false
+                onAddWidget()
+            },
+        )
 
         if (state.isEditMode) {
             Text(
                 text =
                     if (selectedItemId != null) {
-                        "Drag to move · drop on another app to create a folder"
+                        "Drag icons to move · drop on another app to folder · drag dock in edit mode"
                     } else {
-                        "Long-press empty space to exit · drag icons to rearrange"
+                        "Long-press empty space for menu · drag icons to rearrange"
                     },
                 modifier =
                     Modifier
@@ -246,6 +338,7 @@ fun HomeScreenPreview() {
             onRemoveSelected = {},
             onCustomizeSelectedIcon = {},
             canCustomizeSelectedIcon = false,
+            onMoveDockItem = { _, _ -> },
         )
     }
 }

@@ -47,6 +47,7 @@ enum class GestureAction {
     OpenSettings,
     NotificationShade,
     LockScreen,
+    LockHomeLayout,
 }
 
 @Serializable
@@ -63,6 +64,8 @@ data class LauncherPreferences(
     val dockBehavior: DockBehavior = DockBehavior.Persistent,
     val scrollEffect: ScrollEffect = ScrollEffect.Parallax,
     val gestureMap: GestureMap = GestureMap(),
+    val lockHomeLayout: Boolean = false,
+    val fillUninstalledCells: Boolean = false,
     val useDynamicColor: Boolean = true,
     val activeThemeId: String? = null,
     val activeIconPackPackage: String? = null,
@@ -132,6 +135,7 @@ data class WorkspacePage(
 data class DockSlot(
     val index: Int,
     val appKey: AppKey?,
+    val itemId: Long? = null,
 )
 
 data class FolderContents(

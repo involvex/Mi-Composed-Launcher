@@ -5,8 +5,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -17,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.micomposed.launcher.core.model.GridSpec
 import com.micomposed.launcher.core.model.IconShape
 import com.micomposed.launcher.core.model.LauncherPreferences
 import com.micomposed.launcher.data.icons.IconPackInfo
@@ -38,16 +41,17 @@ fun AppearanceSettingsScreen(
     onPickWallpaper: () -> Unit = {},
     onClearWallpaper: () -> Unit = {},
     onExportThemeJson: () -> Unit,
-    onExportWorkspace: () -> Unit = {},
-    onImportWorkspace: () -> Unit = {},
-    onImportPocoLauncher: () -> Unit = {},
-    onImportLauncherDatabase: () -> Unit = {},
-    onAddHomePage: () -> Unit = {},
-    onShowSetupWizard: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Appearance") })
+            TopAppBar(
+                title = { Text("Appearance") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
         },
     ) { padding ->
         Column(
@@ -58,134 +62,92 @@ fun AppearanceSettingsScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
         ) {
-            Text("Launcher", style = MaterialTheme.typography.titleMedium)
-            Button(onClick = onShowSetupWizard, modifier = Modifier.padding(bottom = 12.dp)) {
-                Text("Run setup wizard again")
-            }
-
-            Text("Customization hub", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Grid, icons, labels, themes — no ads, no promotional rows.",
+                "Icons, colors, and themes — no ads or promotional rows.",
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(bottom = 16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 12.dp),
             )
 
-            Button(onClick = onAddHomePage, modifier = Modifier.padding(bottom = 8.dp)) {
-                Text("Add home screen page")
-            }
-
-            Text("Grid columns: ${preferences.gridSpec.columns}")
-            Slider(
-                value = preferences.gridSpec.columns.toFloat(),
-                onValueChange = { onGridColumnsChange(it.toInt().coerceIn(2, 6)) },
-                valueRange = 2f..6f,
-                steps = 3,
-            )
-
-            Text("Icon size: ${preferences.gridSpec.iconSizeDp}dp")
-            Slider(
-                value = preferences.gridSpec.iconSizeDp.toFloat(),
-                onValueChange = { onIconSizeChange(it.toInt().coerceIn(48, 96)) },
-                valueRange = 48f..96f,
-            )
-
-            Text("Icon shape", modifier = Modifier.padding(top = 8.dp))
-            IconShape.entries.forEach { shape ->
-                Button(
-                    onClick = { onIconShapeChange(shape) },
-                    modifier = Modifier.padding(top = 4.dp),
-                    enabled = preferences.iconShape != shape,
-                ) {
-                    Text(shape.name)
+            SettingsSection(title = "Icons") {
+                Text(
+                    "Icon size: ${preferences.gridSpec.iconSizeDp} dp",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                Slider(
+                    value = preferences.gridSpec.iconSizeDp.toFloat(),
+                    onValueChange = { onIconSizeChange(it.toInt().coerceIn(48, 96)) },
+                    valueRange = 48f..96f,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text("Icon shape", style = MaterialTheme.typography.bodyLarge)
+                    IconShape.entries.forEach { shape ->
+                        Button(
+                            onClick = { onIconShapeChange(shape) },
+                            modifier = Modifier.padding(top = 4.dp),
+                            enabled = preferences.iconShape != shape,
+                        ) {
+                            Text(shape.name)
+                        }
+                    }
+                }
+                SettingsSwitchRow(
+                    title = "Dynamic color (Monet)",
+                    checked = preferences.useDynamicColor,
+                    onCheckedChange = onDynamicColorChange,
+                )
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text("Icon pack", style = MaterialTheme.typography.bodyLarge)
+                    Button(onClick = { onIconPackSelected(null) }, modifier = Modifier.padding(top = 4.dp)) {
+                        Text("System default")
+                    }
+                    iconPacks.forEach { pack ->
+                        Button(
+                            onClick = { onIconPackSelected(pack.packageName) },
+                            modifier = Modifier.padding(top = 4.dp),
+                        ) {
+                            Text(pack.label)
+                        }
+                    }
                 }
             }
 
-            Text("Dynamic color (Monet)", modifier = Modifier.padding(top = 16.dp))
-            Switch(
-                checked = preferences.useDynamicColor,
-                onCheckedChange = onDynamicColorChange,
-            )
-
-            Text("Icon packs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
-            Button(onClick = { onIconPackSelected(null) }) {
-                Text("System default")
-            }
-            iconPacks.forEach { pack ->
+            SettingsSection(title = "Wallpaper") {
                 Button(
-                    onClick = { onIconPackSelected(pack.packageName) },
-                    modifier = Modifier.padding(top = 4.dp),
+                    onClick = onPickWallpaper,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    Text(pack.label)
+                    Text("Choose wallpaper")
+                }
+                Button(
+                    onClick = onClearWallpaper,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text("Clear wallpaper")
                 }
             }
 
-            Text("Wallpaper", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
-            Button(onClick = onPickWallpaper) {
-                Text("Choose wallpaper (photo picker)")
+            SettingsSection(title = "Themes") {
+                Button(
+                    onClick = onImportThemeJson,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text("Import theme.json")
+                }
+                Button(
+                    onClick = onImportThemeZip,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text("Import theme pack (.zip)")
+                }
+                Button(
+                    onClick = onExportThemeJson,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text("Export current theme")
+                }
             }
-            Button(onClick = onClearWallpaper, modifier = Modifier.padding(top = 8.dp)) {
-                Text("Clear wallpaper")
-            }
-            Text(
-                "Uses the system photo picker on Android 13+ — no broad storage permission.",
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-
-            Text("Theme import/export", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
-            Button(onClick = onImportThemeJson) {
-                Text("Import theme.json from file")
-            }
-            Button(onClick = onImportThemeZip, modifier = Modifier.padding(top = 8.dp)) {
-                Text("Import theme pack (.zip)")
-            }
-            Text(
-                "Zip should contain theme.json and optional wallpaper.png. " +
-                    "Sample: assets/themes/default_dark.json",
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            Button(onClick = onExportThemeJson, modifier = Modifier.padding(top = 8.dp)) {
-                Text("Export current theme")
-            }
-
-            Text("Home layout", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
-            Text(
-                "Import your POCO/MIUI home screen so you do not have to arrange apps again.",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            Button(onClick = onImportPocoLauncher) {
-                Text("Import from POCO / MIUI launcher")
-            }
-            Text(
-                "Works only when POCO/MIUI is the default home app (not Mi-Composed). Many devices block XML export; " +
-                    "then use the database import below.",
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-            Button(onClick = onImportLauncherDatabase) {
-                Text("Import launcher database (.db / backup zip)")
-            }
-            Text(
-                "Pick launcher.db from a MIUI local backup (MIUI/backup/AllBackup), a Lawnchair/Nova backup zip, " +
-                    "or /data/data/.../databases/launcher.db copied with root.",
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            Button(onClick = onExportWorkspace) {
-                Text("Export Mi-Composed layout to clipboard")
-            }
-            Button(onClick = onImportWorkspace, modifier = Modifier.padding(top = 8.dp)) {
-                Text("Import Mi-Composed layout JSON")
-            }
-
-            Text(
-                "What we do not do",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 24.dp),
-            )
-            Text("· No ads in drawer or home\n· No news/minus-one feed\n· No analytics in base build\n· No network unless you enable backup later")
         }
     }
 }
@@ -196,10 +158,7 @@ fun AppearanceSettingsScreenPreview() {
     MaterialTheme {
         AppearanceSettingsScreen(
             preferences = LauncherPreferences(),
-            iconPacks = listOf(
-                IconPackInfo("com.example.icons1", "Example Icon Pack 1"),
-                IconPackInfo("com.example.icons2", "Example Icon Pack 2"),
-            ),
+            iconPacks = emptyList(),
             onBack = {},
             onGridColumnsChange = {},
             onIconSizeChange = {},

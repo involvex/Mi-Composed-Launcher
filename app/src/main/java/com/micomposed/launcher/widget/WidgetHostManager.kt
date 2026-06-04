@@ -16,7 +16,7 @@ import javax.inject.Singleton
 class WidgetHostManager
     @Inject
     constructor(
-        @ApplicationContext private val context: Context,
+        @param:ApplicationContext private val context: Context,
     ) {
         private val host = AppWidgetHost(context, HOST_ID)
         private var bindActivity: ComponentActivity? = null
@@ -109,6 +109,15 @@ class WidgetHostManager
                     activity.startActivityForResult(bindIntent, REQUEST_BIND_APPWIDGET)
                 }
             }
+        }
+
+        fun bindWidget(
+            activity: ComponentActivity,
+            info: AppWidgetProviderInfo,
+            onBound: (Int, AppWidgetProviderInfo) -> Unit,
+        ) {
+            val appWidgetId = allocateWidgetId()
+            requestBindWidget(activity, appWidgetId, info, onBound)
         }
 
         fun pickWidget(activity: ComponentActivity, onPicked: (Int, AppWidgetProviderInfo) -> Unit) {

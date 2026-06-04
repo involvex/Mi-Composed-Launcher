@@ -50,4 +50,25 @@ class ThemeZipImporterTest {
             root.deleteRecursively()
         }
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun importZip_rejectsPathTraversal() {
+        val zipBytes =
+            ByteArrayOutputStream().use { baos ->
+                ZipOutputStream(baos).use { zip ->
+                    zip.putNextEntry(ZipEntry("../evil.json"))
+                    zip.write("{}".toByteArray())
+                    zip.closeEntry()
+                }
+                baos.toByteArray()
+            }
+        val root = File.createTempFile("themes", null)
+        root.delete()
+        root.mkdirs()
+        try {
+            ThemeZipImporter.importZip(zipBytes.inputStream(), root)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

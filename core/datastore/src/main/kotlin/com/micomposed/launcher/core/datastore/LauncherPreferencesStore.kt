@@ -55,6 +55,8 @@ class LauncherPreferencesStore(
                 activeThemeId = prefs[KEY_ACTIVE_THEME],
                 activeIconPackPackage = prefs[KEY_ICON_PACK],
                 wallpaperUri = prefs[KEY_WALLPAPER_URI],
+                lockHomeLayout = prefs[KEY_LOCK_HOME_LAYOUT] ?: false,
+                fillUninstalledCells = prefs[KEY_FILL_UNINSTALLED_CELLS] ?: false,
             )
         }
 
@@ -103,6 +105,22 @@ class LauncherPreferencesStore(
         context.launcherDataStore.edit { it.remove(KEY_ONBOARDING_DONE) }
     }
 
+    suspend fun setGestureMap(gestureMap: GestureMap) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[KEY_GESTURE_SWIPE_UP] = gestureMap.swipeUp.ordinal
+            prefs[KEY_GESTURE_SWIPE_DOWN] = gestureMap.swipeDown.ordinal
+            prefs[KEY_GESTURE_DOUBLE_TAP] = gestureMap.doubleTap.ordinal
+        }
+    }
+
+    suspend fun setLockHomeLayout(locked: Boolean) {
+        context.launcherDataStore.edit { it[KEY_LOCK_HOME_LAYOUT] = locked }
+    }
+
+    suspend fun setFillUninstalledCells(enabled: Boolean) {
+        context.launcherDataStore.edit { it[KEY_FILL_UNINSTALLED_CELLS] = enabled }
+    }
+
     val onboardingComplete: Flow<Boolean> =
         context.launcherDataStore.data.map { it[KEY_ONBOARDING_DONE] ?: false }
 
@@ -127,5 +145,7 @@ class LauncherPreferencesStore(
         private val KEY_ICON_PACK = stringPreferencesKey("icon_pack")
         private val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         private val KEY_WALLPAPER_URI = stringPreferencesKey("wallpaper_uri")
+        private val KEY_LOCK_HOME_LAYOUT = booleanPreferencesKey("lock_home_layout")
+        private val KEY_FILL_UNINSTALLED_CELLS = booleanPreferencesKey("fill_uninstalled_cells")
     }
 }

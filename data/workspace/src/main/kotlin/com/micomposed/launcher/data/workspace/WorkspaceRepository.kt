@@ -70,6 +70,7 @@ class WorkspaceRepository
                                         activityClassName = it.activityClassName!!,
                                     )
                                 },
+                            itemId = entity?.id,
                         )
                     }
                 WorkspaceSnapshot(pages = mappedPages, dock = dock)
@@ -111,6 +112,12 @@ class WorkspaceRepository
         suspend fun addPage() {
             val count = dao.pageCount()
             dao.insertPage(PageEntity(count))
+        }
+
+        suspend fun removePage(pageIndex: Int): Boolean {
+            if (dao.pageCount() <= 1) return false
+            dao.removePage(pageIndex)
+            return true
         }
 
         suspend fun moveItem(
@@ -184,6 +191,24 @@ class WorkspaceRepository
                             sortOrder = nextOrder,
                         ),
                     )
+                    dao.deleteItem(dragged.id)
+                    true
+                }
+                dragged.itemType == TYPE_FOLDER && target.itemType == TYPE_FOLDER -> {
+                    val sourceId = dragged.folderId ?: dragged.id
+                    val targetId = target.folderId ?: target.id
+                    val sourceApps = dao.getFolderApps(sourceId)
+                    var nextOrder = dao.folderAppCount(targetId)
+                    sourceApps.forEach { app ->
+                        dao.insertFolderApp(
+                            FolderAppEntity(
+                                folderId = targetId,
+                                packageName = app.packageName,
+                                activityClassName = app.activityClassName,
+                                sortOrder = nextOrder++,
+                            ),
+                        )
+                    }
                     dao.deleteItem(dragged.id)
                     true
                 }
@@ -347,6 +372,7 @@ class WorkspaceRepository
                     ),
                 )
             val folderId = folderItemId
+            dao.updateFolderId(folderItemId, folderId)
             dao.moveItem(folderItemId, pageIndex, cellX, cellY)
             apps.forEachIndexed { index, key ->
                 dao.insertFolderApp(
@@ -362,16 +388,39 @@ class WorkspaceRepository
         }
 
         fun observeFolder(folderId: Long): Flow<FolderContents> =
-            dao.observeFolderApps(folderId).map { apps ->
+            combine(
+                dao.observeFolderApps(folderId),
+                observeWorkspace(),
+            ) { apps, workspace ->
+                val title =
+                    workspace.pages
+                        .flatMap { it.items }
+                        .filterIsInstance<WorkspaceItem.FolderItem>()
+                        .firstOrNull { it.folderId == folderId || it.id == folderId }
+                        ?.title ?: "Folder"
                 FolderContents(
                     folderId = folderId,
-                    title = "Folder",
-                    apps =
-                        apps.map {
-                            AppKey(it.packageName, it.activityClassName)
-                        },
+                    title = title,
+                    apps = apps.map { AppKey(it.packageName, it.activityClassName) },
                 )
             }
+
+        suspend fun moveDockItem(
+            itemId: Long,
+            targetSlotIndex: Int,
+        ) {
+            val item = dao.getItemById(itemId) ?: return
+            if (!item.isDock) return
+            val slot = targetSlotIndex.coerceIn(0, 4)
+            val occupant = dao.getDockItemAtSlot(slot)
+            if (occupant == null || occupant.id == itemId) {
+                dao.updateDockIndex(itemId, slot)
+                return
+            }
+            val fromSlot = item.dockIndex ?: return
+            dao.updateDockIndex(occupant.id, fromSlot)
+            dao.updateDockIndex(itemId, slot)
+        }
 
         suspend fun addWidgetItem(
             pageIndex: Int,

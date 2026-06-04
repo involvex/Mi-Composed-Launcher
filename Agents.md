@@ -270,3 +270,21 @@ Example: `feat: add support for custom icon packs in settings`
 - [Android Architecture Guide](https://developer.android.com/jetpack/guide)
 
 This document should be updated as the project evolves to reflect new technologies, practices, and guidelines.
+
+## Learned User Preferences
+
+- Target POCO/MIUI-like launcher UX without ads or promotional feeds; prioritize accessible icon and theme customization.
+- Chosen v1 scope is near POCO parity (multi-page home, widgets, gestures, themes, icon packs).
+- Do not modify `Plan.md` when implementing an attached plan.
+- Run Gradle verification (`assembleDebug`, `test`, `lint`) before treating work as complete.
+- Do not `git push` without explicit user permission.
+- Do not create git commits unless the user explicitly asks.
+
+## Learned Workspace Facts
+
+- Mi-Composed Launcher is a Kotlin + Jetpack Compose multi-module Android launcher (`app`, `core:*`, `data:*`, `domain:launcher`, `feature:*`).
+- POCO/MIUI typically blocks layout XML export to third-party launchers; “Import from POCO” XML often fails by design.
+- MIUI launcher local backups are `Systemlauncher(com.miui.home).bak` under `Internal storage/MIUI/backup/AllBackup/`, not a standalone `.db` in that folder.
+- `.bak` files wrap a MIUI/Android backup payload (text header + compressed tar); launcher SQLite with a `favorites` table is extracted via `MiuiBackupPayloadExtractor` and `LauncherDatabaseFileResolver`.
+- Preferred layout migration path: Settings → Appearance → Import launcher backup (`.bak` / `.db` / `.zip`), not XML export from POCO.
+- Build and test with `gradlew.bat` (not npm/eslint); on Windows use `cmd.exe` if the default PowerShell host fails due to missing .NET.

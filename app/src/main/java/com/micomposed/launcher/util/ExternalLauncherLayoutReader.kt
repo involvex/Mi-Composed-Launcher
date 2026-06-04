@@ -55,6 +55,17 @@ object ExternalLauncherLayoutReader {
         }
     }
 
+    fun hasExportProvider(context: Context): Boolean {
+        val pm = context.packageManager
+        return knownMiuiLauncherPackages.any { packageInstalled(pm, it) } &&
+            knownMiuiLauncherPackages.any { pkg ->
+                packageInstalled(pm, pkg) &&
+                    authoritiesForPackage(pkg).any { authority ->
+                        providerResolvable(pm, authority)
+                    }
+            }
+    }
+
     fun exportLayout(context: Context, ownPackage: String): ExportResult {
         val pm = context.packageManager
         val defaultHome = resolveDefaultHomePackage(pm)
@@ -83,6 +94,7 @@ object ExternalLauncherLayoutReader {
 
         for (packageName in packagesToTry) {
             for (authority in authoritiesForPackage(packageName)) {
+                if (!providerResolvable(pm, authority)) continue
                 for (method in exportMethods) {
                     val xml = callExport(context, authority, method) ?: continue
                     if (xml.contains("<") && xml.length > 32) {
@@ -124,6 +136,12 @@ object ExternalLauncherLayoutReader {
             "$packageName.settings",
             "$packageName.launcher.settings",
         )
+
+    private fun providerResolvable(
+        pm: PackageManager,
+        authority: String,
+    ): Boolean =
+        pm.resolveContentProvider(authority, PackageManager.GET_META_DATA) != null
 
     private fun callExport(
         context: Context,
